@@ -9,9 +9,11 @@ import {
   RotateCcw,
   Satellite,
   Smartphone,
+  Sprout,
   Sun,
   Truck,
 } from 'lucide-react';
+import type { UserRole } from './RoleSelectScreen';
 import {
   CROP_CATALOG,
   MANDI_HUBS,
@@ -40,6 +42,8 @@ interface CorridorMapProps {
   onMapStyleChange: (style: MapStyleId) => void;
   viewMode: ViewMode;
   onViewModeChange: (mode: ViewMode) => void;
+  role: UserRole;
+  onRoleChange: (role: UserRole) => void;
   isDark: boolean;
   onToggleDark: () => void;
   selectedTruckId: string | null;
@@ -116,6 +120,8 @@ export function CorridorMap({
   onMapStyleChange,
   viewMode,
   onViewModeChange,
+  role,
+  onRoleChange,
   isDark,
   onToggleDark,
   selectedTruckId,
@@ -650,27 +656,59 @@ export function CorridorMap({
         )}
       </div>
 
-      {/* Top-Right Desktop Controls: Dark Mode + Desktop/Mobile Toggle + Reset Demo */}
+      {/* Top-Right Desktop Controls: Seller/Driver + Dark Mode + Desktop/Mobile + Reset */}
       {!isMobileLayout && (
-        <div className="pointer-events-none absolute top-3.5 right-3.5 z-[1000] flex items-center gap-2">
+        <div className="pointer-events-none absolute top-3.5 right-3.5 z-[1000] flex items-center gap-1.5">
+          {/* Seller / Driver Role Switcher */}
+          <div
+            className={`pointer-events-auto inline-flex items-center gap-0.5 rounded-xl border p-1 shadow-md backdrop-blur-md ${pillSurface}`}
+            role="group"
+            aria-label="Switch user role"
+          >
+            <button
+              type="button"
+              onClick={() => onRoleChange('seller')}
+              className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-extrabold transition-all ${
+                role === 'seller'
+                  ? 'bg-[#1B6B46] text-[#FAF8F4] shadow-xs'
+                  : isDark
+                  ? 'text-emerald-200/70 hover:text-white'
+                  : 'text-[#52635A] hover:text-[#18261F]'
+              }`}
+              title="Seller / Farmer Mode"
+            >
+              <Sprout className="h-3.5 w-3.5" />
+              <span>Seller</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onRoleChange('driver')}
+              className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-extrabold transition-all ${
+                role === 'driver'
+                  ? 'bg-[#D97706] text-white shadow-xs'
+                  : isDark
+                  ? 'text-emerald-200/70 hover:text-white'
+                  : 'text-[#52635A] hover:text-[#18261F]'
+              }`}
+              title="Driver Dispatch Mode"
+            >
+              <Truck className="h-3.5 w-3.5" />
+              <span>Driver</span>
+            </button>
+          </div>
+
           {/* Dark / Light Mode Toggle */}
           <button
             type="button"
             onClick={onToggleDark}
             aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
             title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-            className={`pointer-events-auto inline-flex h-[34px] cursor-pointer items-center gap-1.5 rounded-xl border px-2.5 text-[11.5px] font-extrabold shadow-md backdrop-blur-md transition-all active:scale-95 ${pillSurface} hover:border-[#1B6B46]`}
+            className={`pointer-events-auto inline-flex h-[34px] cursor-pointer items-center gap-1 rounded-xl border px-2.5 text-[11.5px] font-extrabold shadow-md backdrop-blur-md transition-all active:scale-95 ${pillSurface} hover:border-[#1B6B46]`}
           >
             {isDark ? (
-              <>
-                <Sun className="h-3.5 w-3.5 text-amber-300" />
-                <span className="hidden xl:inline">Light</span>
-              </>
+              <Sun className="h-3.5 w-3.5 text-amber-300" />
             ) : (
-              <>
-                <Moon className="h-3.5 w-3.5 text-[#1B6B46]" />
-                <span className="hidden xl:inline">Dark</span>
-              </>
+              <Moon className="h-3.5 w-3.5 text-[#1B6B46]" />
             )}
           </button>
 
@@ -695,7 +733,6 @@ export function CorridorMap({
               title="Desktop Split View"
             >
               <Monitor className="h-3.5 w-3.5" />
-              <span className="hidden xl:inline">Desktop</span>
             </button>
             <button
               type="button"
@@ -712,14 +749,13 @@ export function CorridorMap({
               title="Mobile Mode"
             >
               <Smartphone className="h-3.5 w-3.5" />
-              <span className="hidden xl:inline">Mobile</span>
             </button>
           </div>
 
           <button
             type="button"
             onClick={onResetDemo}
-            className={`pointer-events-auto inline-flex h-[34px] cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-[12px] font-extrabold shadow-md backdrop-blur-md transition-all hover:border-[#1B6B46] hover:bg-[#1B6B46] hover:text-[#FAF8F4] active:scale-95 ${pillSurface}`}
+            className={`pointer-events-auto inline-flex h-[34px] cursor-pointer items-center gap-1.5 rounded-xl border px-2.5 text-[11.5px] font-extrabold shadow-md backdrop-blur-md transition-all hover:border-[#1B6B46] hover:bg-[#1B6B46] hover:text-[#FAF8F4] active:scale-95 ${pillSurface}`}
           >
             <RotateCcw className="h-3.5 w-3.5" />
             <span>Reset</span>

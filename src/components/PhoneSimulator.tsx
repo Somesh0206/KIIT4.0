@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
   Check,
   CheckCheck,
   Clock,
@@ -24,7 +25,6 @@ import {
   type PooledLoad,
 } from '../utils/matchingEngine';
 import {
-  HOLD_TO_SPEAK_SAMPLES,
   UI_STRINGS,
   VOICE_PRESETS,
   type VoicePreset,
@@ -99,22 +99,32 @@ export function PhoneSimulator({
 }: PhoneSimulatorProps) {
   const [inputText, setInputText] = useState('');
   const [isRecording, setIsRecording] = useState(false);
+  const [isHandsFreeMode, setIsHandsFreeMode] = useState(false);
   const [liveTranscript, setLiveTranscript] = useState('');
-  const [voiceSampleIdx, setVoiceSampleIdx] = useState(0);
+  const [micStatusMessage, setMicStatusMessage] = useState<string | null>(null);
+  const [micLevel, setMicLevel] = useState(0); // 0..1 live audio meter
   const [playingKey, setPlayingKey] = useState<string | null>(null);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
 
-  // Real microphone & speech recognition refs
-  const isHoldingRef = useRef(false);
+  // Voice session refs
+  const sessionActiveRef = useRef(false);
+  const stoppingRef = useRef(false);
+  const handsFreeRef = useRef(false);
+  const pointerDownAtRef = useRef(0);
+  const recordStartTimeRef = useRef(0);
+
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const meterRafRef = useRef<number>(0);
+
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const spokenFinalRef = useRef('');
   const spokenInterimRef = useRef('');
-  const recordStartTimeRef = useRef(0);
+  const speechErrorRef = useRef<string | null>(null);
   const lastAutoSpokenTurnRef = useRef<string | null>(null);
 
   const t = UI_STRINGS[language];
@@ -162,7 +172,7 @@ export function PhoneSimulator({
   useEffect(() => {
     return () => {
       stopAnyPlayback();
-      cleanupMicHardware();
+      teardownMicHardware();
     };
   }, []);
 
@@ -176,7 +186,20 @@ export function PhoneSimulator({
     setPlayingKey(null);
   };
 
-  const cleanupMicHardware = () => {
+  const stopVolumeMeter = () => {
+    if (meterRafRef.current) {
+      cancelAnimationFrame(meterRafRef.current);
+      meterRafRef.current = 0;
+    }
+    if (audioContextRef.current) {
+      void audioContextRef.current.close().catch(() => {});
+      audioContextRef.current = null;
+    }
+    setMicLevel(0);
+  };
+
+  const teardownMicHardware = () => {
+    stopVolumeMeter();
     if (recognitionRef.current) {
       try {
         recognitionRef.current.abort();
@@ -185,11 +208,18 @@ export function PhoneSimulator({
       }
       recognitionRef.current = null;
     }
-    if (mediaStreamRef.current) {
-      mediaStreamRef.current.getTracks().forEach((track) => track.stop());
-      mediaStreamRef.current = null;
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      try {
+        mediaRecorderRef.current.stop();
+      } catch {
+        // ignore
+      }
     }
     mediaRecorderRef.current = null;
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((tr) => tr.stop());
+      mediaStreamRef.current = null;
+    }
   };
 
   const findLoadAndTruck = (
@@ -205,6 +235,7 @@ export function PhoneSimulator({
     e.preventDefault();
     const trimmed = inputText.trim();
     if (!trimmed) return;
+    setMicStatusMessage(null);
     onSubmitText(trimmed, { isVoiceNote: false });
     setInputText('');
   };
@@ -230,7 +261,6 @@ export function PhoneSimulator({
         setPlayingKey(null);
       };
       void audio.play().catch(() => {
-        // Fallback to TTS if audio playback is blocked
         speakText(turn.transcript, turn.language, {
           onStart: () => setPlayingKey(key),
           onEnd: () => setPlayingKey((prev) => (prev === key ? null : prev)),
@@ -244,7 +274,11 @@ export function PhoneSimulator({
     }
   };
 
-  const playSolutionVoice = (turn: ChatTurn, load: PooledLoad, truck: BackhaulTruck) => {
+  const playSolutionVoice = (
+    turn: ChatTurn,
+    load: PooledLoad,
+    truck: BackhaulTruck
+  ) => {
     const key = `solution-${turn.id}`;
     if (playingKey === key) {
       stopAnyPlayback();
@@ -267,26 +301,40 @@ export function PhoneSimulator({
     });
   };
 
-  const startHoldToSpeak = async () => {
-    if (isHoldingRef.current) return;
+  // Start a real voice recognition + mic audio capture session
+  const startVoiceSession = () => {
+    if (sessionActiveRef.current) return;
     stopAnyPlayback();
+    setMicStatusMessage(null);
 
-    isHoldingRef.current = true;
+    const SpeechRecCtor = getSpeechRecognitionConstructor();
+    if (!SpeechRecCtor) {
+      setMicStatusMessage(
+        'Voice recognition requires Chrome, Edge, or Safari. Please type below or use a preset.'
+      );
+      return;
+    }
+
+    sessionActiveRef.current = true;
+    stoppingRef.current = false;
+    handsFreeRef.current = false;
+    setIsHandsFreeMode(false);
     setIsRecording(true);
     setLiveTranscript('');
     spokenFinalRef.current = '';
     spokenInterimRef.current = '';
+    speechErrorRef.current = null;
     audioChunksRef.current = [];
     recordStartTimeRef.current = Date.now();
 
-    // 1. Start live browser SpeechRecognition (real speech-to-text)
-    const SpeechRecCtor = getSpeechRecognitionConstructor();
-    if (SpeechRecCtor) {
+    // 1. Start SpeechRecognition SYNCHRONOUSLY inside user gesture (critical for Chrome/Edge!)
+    const startRecognition = (locale: string, isRetry = false) => {
       try {
         const rec = new SpeechRecCtor();
-        rec.lang = getRecognitionLocale(language);
+        rec.lang = locale;
         rec.continuous = true;
         rec.interimResults = true;
+
         rec.onresult = (event) => {
           let finalStr = '';
           let interimStr = '';
@@ -300,141 +348,304 @@ export function PhoneSimulator({
           }
           spokenFinalRef.current = finalStr.trim();
           spokenInterimRef.current = interimStr.trim();
-          setLiveTranscript(`${finalStr}${interimStr}`.trim());
+          const combined = `${finalStr}${interimStr}`.trim();
+          setLiveTranscript(combined);
         };
-        rec.onerror = () => {
-          // Graceful handling — MediaRecorder or fallback handles completion
+
+        rec.onerror = (ev) => {
+          speechErrorRef.current = ev.error;
+          // If Windows mic contention occurs with MediaRecorder, release recorder & retry SpeechRecognition solo!
+          if (ev.error === 'audio-capture' && !isRetry && sessionActiveRef.current) {
+            if (mediaStreamRef.current) {
+              mediaStreamRef.current.getTracks().forEach((tr) => tr.stop());
+              mediaStreamRef.current = null;
+              mediaRecorderRef.current = null;
+              stopVolumeMeter();
+            }
+            window.setTimeout(() => {
+              if (sessionActiveRef.current && !stoppingRef.current) {
+                startRecognition('en-IN', true);
+              }
+            }, 120);
+            return;
+          }
+
+          if (ev.error === 'language-not-supported' && !isRetry) {
+            startRecognition('en-IN', true);
+            return;
+          }
+
+          if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+            setMicStatusMessage(
+              'Microphone blocked. Click the lock/mic icon in your browser address bar to allow access.'
+            );
+            sessionActiveRef.current = false;
+            setIsRecording(false);
+            setIsHandsFreeMode(false);
+            teardownMicHardware();
+          }
         };
+
+        rec.onend = () => {
+          // If user is still holding or in hands-free mode and hasn't asked to stop, keep alive until they finish or stop!
+          if (sessionActiveRef.current && !stoppingRef.current) {
+            const alreadyHasWords =
+              `${spokenFinalRef.current} ${spokenInterimRef.current}`.trim().length >= 2;
+            if (handsFreeRef.current && alreadyHasWords) {
+              // In tap-to-speak hands-free mode, natural end of sentence submits cleanly!
+              void finishVoiceSession();
+              return;
+            }
+            try {
+              rec.start();
+            } catch {
+              // ignore restart error
+            }
+          }
+        };
+
         recognitionRef.current = rec;
         rec.start();
       } catch {
-        recognitionRef.current = null;
+        setMicStatusMessage(
+          'Could not start speech recognition. Please check browser mic permissions.'
+        );
+        sessionActiveRef.current = false;
+        setIsRecording(false);
       }
-    }
+    };
 
-    // 2. Start real microphone audio capture via MediaRecorder (so user can hear their own voice!)
+    startRecognition(getRecognitionLocale(language));
+
+    // 2. Capture user's real audio clip via MediaRecorder + live volume bar (non-blocking)
     if (
       typeof navigator !== 'undefined' &&
       navigator.mediaDevices &&
       typeof navigator.mediaDevices.getUserMedia === 'function'
     ) {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        if (!isHoldingRef.current) {
-          // User already released while mic permission dialog was open
-          stream.getTracks().forEach((tr) => tr.stop());
-          return;
-        }
-        mediaStreamRef.current = stream;
-
-        const mimeType =
-          typeof MediaRecorder !== 'undefined' &&
-          MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-            ? 'audio/webm;codecs=opus'
-            : typeof MediaRecorder !== 'undefined' &&
-              MediaRecorder.isTypeSupported('audio/webm')
-            ? 'audio/webm'
-            : '';
-
-        const recorder = mimeType
-          ? new MediaRecorder(stream, { mimeType })
-          : new MediaRecorder(stream);
-
-        recorder.ondataavailable = (ev) => {
-          if (ev.data && ev.data.size > 0) {
-            audioChunksRef.current.push(ev.data);
+      navigator.mediaDevices
+        .getUserMedia({ audio: true })
+        .then((stream) => {
+          if (!sessionActiveRef.current || stoppingRef.current) {
+            stream.getTracks().forEach((tr) => tr.stop());
+            return;
           }
-        };
+          mediaStreamRef.current = stream;
 
-        mediaRecorderRef.current = recorder;
-        recorder.start(150);
-      } catch {
-        // Mic denied or unavailable; SpeechRecognition or fallback sample will still work gracefully
-        mediaStreamRef.current = null;
-        mediaRecorderRef.current = null;
-      }
+          // Live microphone level visualizer so user sees real voice pickup!
+          try {
+            const AudioCtx =
+              window.AudioContext ||
+              (window as unknown as { webkitAudioContext: typeof AudioContext })
+                .webkitAudioContext;
+            if (AudioCtx) {
+              const ctx = new AudioCtx();
+              const source = ctx.createMediaStreamSource(stream);
+              const analyser = ctx.createAnalyser();
+              analyser.fftSize = 256;
+              source.connect(analyser);
+              audioContextRef.current = ctx;
+
+              const dataArray = new Uint8Array(analyser.frequencyBinCount);
+              const updateMeter = () => {
+                if (!sessionActiveRef.current) return;
+                analyser.getByteFrequencyData(dataArray);
+                let sum = 0;
+                for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
+                const avg = sum / dataArray.length;
+                setMicLevel(Math.min(1, avg / 55));
+                meterRafRef.current = requestAnimationFrame(updateMeter);
+              };
+              meterRafRef.current = requestAnimationFrame(updateMeter);
+            }
+          } catch {
+            // AudioContext optional
+          }
+
+          if (typeof MediaRecorder !== 'undefined') {
+            try {
+              const mimeType = MediaRecorder.isTypeSupported(
+                'audio/webm;codecs=opus'
+              )
+                ? 'audio/webm;codecs=opus'
+                : MediaRecorder.isTypeSupported('audio/webm')
+                ? 'audio/webm'
+                : '';
+
+              const recorder = mimeType
+                ? new MediaRecorder(stream, { mimeType })
+                : new MediaRecorder(stream);
+
+              recorder.ondataavailable = (ev) => {
+                if (ev.data && ev.data.size > 0) {
+                  audioChunksRef.current.push(ev.data);
+                }
+              };
+
+              mediaRecorderRef.current = recorder;
+              recorder.start(150);
+            } catch {
+              // MediaRecorder optional if browser restricts mime
+            }
+          }
+        })
+        .catch(() => {
+          // SpeechRecognition may still run even if MediaRecorder stream isn't attached
+        });
     }
   };
 
-  const endHoldToSpeak = () => {
-    if (!isHoldingRef.current) return;
-    isHoldingRef.current = false;
+  // Finalize speech recognition + audio recording cleanly, waiting for final words!
+  const finishVoiceSession = async () => {
+    if (!sessionActiveRef.current || stoppingRef.current) return;
+    stoppingRef.current = true;
+    sessionActiveRef.current = false;
+    handsFreeRef.current = false;
     setIsRecording(false);
+    setIsHandsFreeMode(false);
+    stopVolumeMeter();
 
     const elapsedMs = Date.now() - recordStartTimeRef.current;
     const duration = formatDurationSeconds(elapsedMs);
 
-    // Stop speech recognition gracefully so final buffered words flush
-    const rec = recognitionRef.current;
-    recognitionRef.current = null;
-    if (rec) {
+    // Wait for SpeechRecognition to finish emitting its final transcript (up to 1.5s)
+    const waitForSpeechEnd = new Promise<void>((resolve) => {
+      const rec = recognitionRef.current;
+      recognitionRef.current = null;
+      if (!rec) {
+        resolve();
+        return;
+      }
+      let settled = false;
+      const done = () => {
+        if (!settled) {
+          settled = true;
+          resolve();
+        }
+      };
+      const safetyTimer = window.setTimeout(done, 1350);
+      rec.onend = () => {
+        window.clearTimeout(safetyTimer);
+        // Tiny grace tick for last onresult state
+        window.setTimeout(done, 80);
+      };
       try {
         rec.stop();
       } catch {
-        // ignore
+        window.clearTimeout(safetyTimer);
+        done();
       }
-    }
+    });
 
-    const recorder = mediaRecorderRef.current;
-    const stream = mediaStreamRef.current;
-    mediaRecorderRef.current = null;
-    mediaStreamRef.current = null;
+    // Wait for MediaRecorder to assemble the user's real recorded audio Blob
+    const waitForAudioBlob = new Promise<string | undefined>((resolve) => {
+      const recorder = mediaRecorderRef.current;
+      const stream = mediaStreamRef.current;
+      mediaRecorderRef.current = null;
+      mediaStreamRef.current = null;
 
-    const finalizeSubmission = (audioUrl?: string, fromRealMic = false) => {
-      // Allow a brief tick for final speech recognition event to flush
-      window.setTimeout(() => {
-        const capturedText = `${spokenFinalRef.current} ${spokenInterimRef.current}`.trim();
-        setLiveTranscript('');
-
-        if (capturedText.length >= 2) {
-          onSubmitText(capturedText, {
-            isVoiceNote: true,
-            fromRealMic,
-            audioUrl,
-            duration,
-          });
-          return;
-        }
-
-        // If user recorded real audio or tapped quickly without detectable words, use a localized fallback transcript while STILL preserving their real recorded voice playback!
-        const samples = HOLD_TO_SPEAK_SAMPLES[language];
-        const fallbackSample = samples[voiceSampleIdx % samples.length];
-        setVoiceSampleIdx((prev) => prev + 1);
-
-        onSubmitText(fallbackSample, {
-          isVoiceNote: true,
-          fromRealMic,
-          audioUrl,
-          duration,
-          micNotice: audioUrl
-            ? 'Voice recorded! Tap ▶ on your bubble to hear it (sample text used as no words were recognized).'
-            : 'Mic unavailable or no speech detected — matched sample voice note.',
-        });
-      }, 260);
-    };
-
-    if (recorder && recorder.state !== 'inactive') {
-      recorder.onstop = () => {
+      if (!recorder || recorder.state === 'inactive') {
         stream?.getTracks().forEach((tr) => tr.stop());
+        resolve(undefined);
+        return;
+      }
+
+      let settled = false;
+      const done = (url?: string) => {
+        if (!settled) {
+          settled = true;
+          stream?.getTracks().forEach((tr) => tr.stop());
+          resolve(url);
+        }
+      };
+
+      const safetyTimer = window.setTimeout(() => done(undefined), 900);
+      recorder.onstop = () => {
+        window.clearTimeout(safetyTimer);
         const blobType = recorder.mimeType || 'audio/webm';
         const blob =
           audioChunksRef.current.length > 0
             ? new Blob(audioChunksRef.current, { type: blobType })
             : null;
-        const audioUrl =
+        const url =
           blob && blob.size > 0 ? URL.createObjectURL(blob) : undefined;
-        finalizeSubmission(audioUrl, Boolean(audioUrl));
+        done(url);
       };
+
       try {
         recorder.stop();
       } catch {
-        stream?.getTracks().forEach((tr) => tr.stop());
-        finalizeSubmission(undefined, false);
+        window.clearTimeout(safetyTimer);
+        done(undefined);
       }
-    } else {
-      stream?.getTracks().forEach((tr) => tr.stop());
-      finalizeSubmission(undefined, false);
+    });
+
+    const [, audioUrl] = await Promise.all([waitForSpeechEnd, waitForAudioBlob]);
+
+    const capturedText = `${spokenFinalRef.current} ${spokenInterimRef.current}`.trim();
+    setLiveTranscript('');
+    stoppingRef.current = false;
+
+    if (capturedText.length >= 2) {
+      setMicStatusMessage(null);
+      onSubmitText(capturedText, {
+        isVoiceNote: true,
+        fromRealMic: true,
+        audioUrl,
+        duration,
+      });
+      return;
     }
+
+    // No speech detected — tell user clearly instead of silently injecting fake text!
+    if (audioUrl) {
+      URL.revokeObjectURL(audioUrl);
+    }
+    if (speechErrorRef.current === 'not-allowed') {
+      setMicStatusMessage(
+        'Microphone access denied. Allow mic in browser settings and try again.'
+      );
+    } else if (speechErrorRef.current === 'network') {
+      setMicStatusMessage(
+        'Speech service needs internet (Chrome/Edge). Please check connection or type below.'
+      );
+    } else {
+      setMicStatusMessage(
+        'No voice detected — tap or hold mic and speak clearly, e.g. "60 kg tomatoes Pipili".'
+      );
+    }
+  };
+
+  // Supports BOTH Hold-to-Speak (>= 420ms hold) AND Tap-to-Speak (< 420ms tap)
+  const handleMicPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    pointerDownAtRef.current = Date.now();
+
+    // If already in hands-free tap-to-speak mode, tapping again stops & sends!
+    if (sessionActiveRef.current && handsFreeRef.current) {
+      void finishVoiceSession();
+      return;
+    }
+
+    if (!sessionActiveRef.current) {
+      startVoiceSession();
+    }
+  };
+
+  const handleMicPointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    if (!sessionActiveRef.current) return;
+
+    const heldMs = Date.now() - pointerDownAtRef.current;
+    if (heldMs < 420) {
+      // Quick tap: stay in hands-free listening mode so user can speak naturally!
+      handsFreeRef.current = true;
+      setIsHandsFreeMode(true);
+      return;
+    }
+
+    // Genuine Hold-to-Speak release: stop & submit captured voice!
+    void finishVoiceSession();
   };
 
   const urgencyBadgeStyles = (
@@ -507,7 +718,7 @@ export function PhoneSimulator({
                     BackhaulPool
                   </h1>
                   <span className="rounded-full bg-white/18 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-emerald-100">
-                    WhatsApp
+                    Seller
                   </span>
                 </div>
                 <p className="mt-0.5 truncate text-[11px] font-medium text-emerald-100/90">
@@ -541,7 +752,7 @@ export function PhoneSimulator({
           </div>
         )}
 
-        {/* Multilingual Toggle Pills: English / Hindi / Odia (+ compact Auto-Speak on mobile) */}
+        {/* Multilingual Toggle Pills: English / Hindi / Odia */}
         <div className="flex items-center gap-1.5">
           <div
             className="flex flex-1 items-center gap-1 rounded-full bg-black/22 p-0.5"
@@ -646,9 +857,7 @@ export function PhoneSimulator({
                       <button
                         type="button"
                         onClick={() => playUserVoice(turn)}
-                        aria-label={
-                          isPlayingUser ? t.stopAudio : t.playMyVoice
-                        }
+                        aria-label={isPlayingUser ? t.stopAudio : t.playMyVoice}
                         title={
                           turn.audioUrl
                             ? 'Play your recorded microphone voice'
@@ -961,7 +1170,7 @@ export function PhoneSimulator({
         })}
       </div>
 
-      {/* Sticky Bottom Controls: 3 Quick-Voice Presets + Real Mic Hold-to-Speak + Text Input */}
+      {/* Sticky Bottom Controls: 3 Quick-Voice Presets + Real Mic Hold/Tap-to-Speak + Text Input */}
       <div
         className={`shrink-0 border-t px-2.5 pt-2 pb-2.5 ${
           isDark
@@ -987,7 +1196,10 @@ export function PhoneSimulator({
               <button
                 key={preset.id}
                 type="button"
-                onClick={() => onSubmitPreset(preset)}
+                onClick={() => {
+                  setMicStatusMessage(null);
+                  onSubmitPreset(preset);
+                }}
                 className={`group flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 text-left transition-all active:scale-[0.99] ${
                   isDark
                     ? 'border-emerald-400/15 bg-[#16271F] text-[#ECFDF5] hover:border-emerald-400/50'
@@ -1010,22 +1222,46 @@ export function PhoneSimulator({
           })}
         </div>
 
-        {/* Live Transcript Pill while Holding Mic */}
-        {isRecording && liveTranscript && (
-          <div className="mb-1.5 rounded-xl bg-[#D97706]/15 px-2.5 py-1 text-[11px] font-bold text-[#D97706] truncate">
-            🎙️ “{liveTranscript}”
+        {/* Live Transcript OR Mic Diagnostic Status Banner */}
+        {isRecording && (
+          <div className="mb-1.5 flex items-center justify-between gap-2 rounded-xl border border-[#D97706]/35 bg-[#D97706]/12 px-2.5 py-1.5 text-[11px] font-bold text-[#D97706]">
+            <span className="truncate">
+              {liveTranscript
+                ? `🎙️ “${liveTranscript}”`
+                : '🎙️ Listening… speak e.g. "60 kg tomatoes Pipili"'}
+            </span>
+            <span className="flex shrink-0 items-end gap-0.5 h-3.5">
+              {[0.4, 0.7, 1, 0.7, 0.4].map((scale, i) => (
+                <span
+                  key={i}
+                  className="w-1 rounded-full bg-[#D97706] transition-all duration-75"
+                  style={{
+                    height: `${Math.max(4, Math.round((0.25 + micLevel * 0.85) * 14 * scale))}px`,
+                  }}
+                />
+              ))}
+            </span>
           </div>
         )}
 
-        {/* Prominent Real Microphone Hold-to-Speak Button */}
+        {!isRecording && micStatusMessage && (
+          <div
+            className={`mb-1.5 flex items-start gap-1.5 rounded-xl border px-2.5 py-1.5 text-[10.5px] font-semibold leading-snug ${
+              isDark
+                ? 'border-amber-400/30 bg-amber-500/15 text-amber-200'
+                : 'border-amber-300 bg-amber-50 text-amber-900'
+            }`}
+          >
+            <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+            <span>{micStatusMessage}</span>
+          </div>
+        )}
+
+        {/* Real Microphone Hold-to-Speak / Tap-to-Speak Button */}
         <button
           type="button"
-          onPointerDown={(e) => {
-            e.currentTarget.setPointerCapture(e.pointerId);
-            void startHoldToSpeak();
-          }}
-          onPointerUp={() => endHoldToSpeak()}
-          onPointerCancel={() => endHoldToSpeak()}
+          onPointerDown={handleMicPointerDown}
+          onPointerUp={handleMicPointerUp}
           onContextMenu={(e) => e.preventDefault()}
           className={`mb-2 flex w-full cursor-pointer select-none touch-none items-center justify-center gap-2 rounded-2xl py-2.5 text-[13px] font-extrabold tracking-tight shadow-sm transition-all active:scale-[0.985] ${
             isRecording
@@ -1033,22 +1269,20 @@ export function PhoneSimulator({
               : 'bg-[#1B6B46] text-[#FAF8F4] hover:bg-[#155739]'
           }`}
         >
-          <Mic className={`h-4 w-4 ${isRecording ? 'animate-bounce' : ''}`} />
           {isRecording ? (
-            <span className="flex items-center gap-2">
-              <span>{t.listening}</span>
-              <span className="flex items-center gap-0.5">
-                {[0, 1, 2, 3, 4].map((idx) => (
-                  <span
-                    key={idx}
-                    className="voice-bar h-3.5 w-1 rounded-full bg-white"
-                    style={{ animationDelay: `${idx * 0.1}s` }}
-                  />
-                ))}
+            <>
+              <Square className="h-3.5 w-3.5 fill-current animate-pulse" />
+              <span>
+                {isHandsFreeMode
+                  ? 'Listening… Tap to Send'
+                  : t.listening}
               </span>
-            </span>
+            </>
           ) : (
-            <span>{t.holdToSpeak}</span>
+            <>
+              <Mic className="h-4 w-4" />
+              <span>{t.holdToSpeak} · Tap or Hold</span>
+            </>
           )}
         </button>
 

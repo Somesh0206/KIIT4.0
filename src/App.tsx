@@ -5,7 +5,7 @@ import {
   Monitor,
   Moon,
   RotateCcw,
-  Smartphone,
+  Sprout,
   Sun,
   Truck,
 } from 'lucide-react';
@@ -20,12 +20,14 @@ import {
   type FarmerLoadInput,
   type LanguageCode,
 } from './utils/matchingEngine';
-import type { VoicePreset } from './data/translations';
+import { VOICE_PRESETS, type VoicePreset } from './data/translations';
 import {
   PhoneSimulator,
   type ChatTurn,
   type VoiceSubmissionMeta,
 } from './components/PhoneSimulator';
+import { DriverConsole } from './components/DriverConsole';
+import { RoleSelectScreen, type UserRole } from './components/RoleSelectScreen';
 import {
   CorridorMap,
   type MapStyleId,
@@ -37,6 +39,8 @@ const MOBILE_BREAKPOINT = 860;
 const THEME_STORAGE_KEY = 'backhaulpool-theme';
 
 export function App() {
+  // Null on initial site load so user chooses Seller or Driver first!
+  const [role, setRole] = useState<UserRole | null>(null);
   const [language, setLanguage] = useState<LanguageCode>('en');
   const [mapStyle, setMapStyle] = useState<MapStyleId>('google');
   const [autoSpeakSolution, setAutoSpeakSolution] = useState<boolean>(true);
@@ -54,7 +58,7 @@ export function App() {
       : 'desktop'
   );
   const userChoseModeRef = useRef(false);
-  const [mobileTab, setMobileTab] = useState<'chat' | 'map'>('chat');
+  const [mobileTab, setMobileTab] = useState<'primary' | 'map'>('primary');
 
   const [trucks, setTrucks] = useState<BackhaulTruck[]>(() => createInitialTrucks());
   const trucksRef = useRef<BackhaulTruck[]>(trucks);
@@ -63,6 +67,7 @@ export function App() {
   const [chatTurns, setChatTurns] = useState<ChatTurn[]>([]);
   const [selectedTruckId, setSelectedTruckId] = useState<string | null>(null);
   const [toastNotice, setToastNotice] = useState<string | null>(null);
+  const simulatedPresetIndexRef = useRef(0);
 
   const kpis = useMemo(() => computeCorridorKPIs(trucks), [trucks]);
 
@@ -72,7 +77,6 @@ export function App() {
     }
   }, [isDark]);
 
-  // Auto-adapt when resizing unless user manually toggled Desktop/Mobile mode
   useEffect(() => {
     const onResize = () => {
       const small = window.innerWidth < MOBILE_BREAKPOINT;
@@ -107,7 +111,7 @@ export function App() {
       if (!result.matched || !result.matchedLoad || !result.matchedTruck) {
         showNotice(
           result.reason ??
-            'All nearby returning trucks are full. Tap Reset Demo to replay.'
+            'All nearby returning trucks are full. Tap Reset to replay.'
         );
         return;
       }
@@ -176,6 +180,27 @@ export function App() {
     [dispatchLoad, language]
   );
 
+  const handleSimulateIncomingFarmerLoad = useCallback(() => {
+    const preset =
+      VOICE_PRESETS[simulatedPresetIndexRef.current % VOICE_PRESETS.length];
+    simulatedPresetIndexRef.current += 1;
+    handleSubmitPreset(preset);
+  }, [handleSubmitPreset]);
+
+  const handleSelectInitialRole = useCallback(
+    (chosenRole: UserRole) => {
+      setRole(chosenRole);
+      setMobileTab('primary');
+      // If entering as Driver when no loads exist yet, seed 1 incoming request so Driver sees a live match immediately!
+      if (chosenRole === 'driver' && trucksRef.current.every((t) => t.pooledLoads.length === 0)) {
+        const firstPreset = VOICE_PRESETS[0];
+        simulatedPresetIndexRef.current = 1;
+        handleSubmitPreset(firstPreset);
+      }
+    },
+    [handleSubmitPreset]
+  );
+
   const handleToggleDriverAccept = useCallback((truckId: string) => {
     setTrucks((prev) =>
       prev.map((truck) =>
@@ -188,13 +213,13 @@ export function App() {
 
   const handleResetDemo = useCallback(() => {
     stopSpeaking();
-    // Revoke any recorded microphone blob URLs to prevent memory leaks
     setChatTurns((prev) => {
       prev.forEach((turn) => {
         if (turn.audioUrl) URL.revokeObjectURL(turn.audioUrl);
       });
       return [];
     });
+    simulatedPresetIndexRef.current = 0;
     resetLoadCounter();
     resetParserState();
     const fresh = createInitialTrucks();
@@ -209,9 +234,52 @@ export function App() {
     setMobileTab('map');
   }, []);
 
+  // ─── INITIAL SITE LOAD: SELLER vs. DRIVER SELECTION SCREEN ───
+  if (role === null) {
+    return (
+      <RoleSelectScreen
+        isDark={isDark}
+        onToggleDark={handleToggleDark}
+        onSelectRole={handleSelectInitialRole}
+      />
+    );
+  }
+
   const themeClass = isDark ? 'dark-theme' : '';
 
-  // ─── MOBILE MODE (Native Edge-to-Edge on Phones, Sleek Phone Preview on Desktop) ───
+  const renderPrimaryPanel = (isMobileLayout: boolean) =>
+    role === 'seller' ? (
+      <PhoneSimulator
+        language={language}
+        onLanguageChange={setLanguage}
+        chatTurns={chatTurns}
+        trucks={trucks}
+        onSubmitPreset={handleSubmitPreset}
+        onSubmitText={handleSubmitText}
+        selectedTruckId={selectedTruckId}
+        onSelectTruck={setSelectedTruckId}
+        isDark={isDark}
+        isMobileLayout={isMobileLayout}
+        onViewMapForTruck={isMobileLayout ? handleViewMapForTruck : undefined}
+        autoSpeakSolution={autoSpeakSolution}
+        onToggleAutoSpeak={() => setAutoSpeakSolution((p) => !p)}
+      />
+    ) : (
+      <DriverConsole
+        trucks={trucks}
+        language={language}
+        onLanguageChange={setLanguage}
+        selectedTruckId={selectedTruckId}
+        onSelectTruck={setSelectedTruckId}
+        onToggleDriverAccept={handleToggleDriverAccept}
+        onSimulateIncomingFarmerLoad={handleSimulateIncomingFarmerLoad}
+        isDark={isDark}
+        isMobileLayout={isMobileLayout}
+        onViewMapForTruck={isMobileLayout ? handleViewMapForTruck : undefined}
+      />
+    );
+
+  // ─── MOBILE MODE (Edge-to-Edge on Phones, Sleek Phone Frame on Desktop) ───
   if (viewMode === 'mobile') {
     return (
       <div
@@ -232,33 +300,55 @@ export function App() {
                 }`
           }
         >
-          {/* Slim Mobile App Header with Dark Mode + Desktop/Mobile Toggle + Reset */}
+          {/* Slim Mobile Header: Role Toggle + Dark Mode + Desktop/Mobile + Reset */}
           <div
-            className={`flex shrink-0 items-center justify-between gap-2 px-3 py-2 text-[#FAF8F4] ${
-              isDark ? 'bg-[#0D2B1D]' : 'bg-[#134E33]'
+            className={`flex shrink-0 items-center justify-between gap-1.5 px-2.5 py-2 text-[#FAF8F4] ${
+              role === 'driver'
+                ? isDark
+                  ? 'bg-[#632A0B]'
+                  : 'bg-[#92400E]'
+                : isDark
+                ? 'bg-[#0D2B1D]'
+                : 'bg-[#134E33]'
             }`}
           >
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#FAF8F4] text-[#1B6B46]">
-                <Truck className="h-4 w-4 stroke-[2.4]" />
-              </div>
-              <div className="min-w-0">
-                <div className="font-display text-[13.5px] font-extrabold leading-none">
-                  BackhaulPool
-                </div>
-                <div className="mt-0.5 font-mono-num text-[10px] font-semibold text-emerald-200 truncate">
-                  {kpis.totalPooledWeightKg} kg · {kpis.avgCostSavedPercent}% saved
-                </div>
-              </div>
+            {/* 1-Tap Seller / Driver Switcher */}
+            <div
+              className="inline-flex items-center rounded-lg bg-black/25 p-0.5"
+              role="group"
+              aria-label="Switch user role"
+            >
+              <button
+                type="button"
+                onClick={() => setRole('seller')}
+                className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[10px] font-extrabold transition-all ${
+                  role === 'seller'
+                    ? 'bg-[#FAF8F4] text-[#1B6B46]'
+                    : 'text-white/80 hover:text-white'
+                }`}
+              >
+                <Sprout className="h-3 w-3" />
+                <span>Seller</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setRole('driver')}
+                className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[10px] font-extrabold transition-all ${
+                  role === 'driver'
+                    ? 'bg-[#FAF8F4] text-[#B45309]'
+                    : 'text-white/80 hover:text-white'
+                }`}
+              >
+                <Truck className="h-3 w-3" />
+                <span>Driver</span>
+              </button>
             </div>
 
             <div className="flex items-center gap-1">
-              {/* Dark / Light Mode Toggle */}
               <button
                 type="button"
                 onClick={handleToggleDark}
                 aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-                title={isDark ? 'Light Mode' : 'Dark Mode'}
                 className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg bg-white/14 text-white hover:bg-white/25"
               >
                 {isDark ? (
@@ -268,31 +358,15 @@ export function App() {
                 )}
               </button>
 
-              {/* Desktop / Mobile Switcher */}
-              <div
-                className="inline-flex items-center rounded-lg bg-black/25 p-0.5"
-                role="group"
-                aria-label="Switch layout mode"
+              <button
+                type="button"
+                onClick={() => handleViewModeChange('desktop')}
+                title="Switch to Desktop Mode"
+                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg bg-white/14 px-2 text-[10px] font-extrabold text-white hover:bg-white/25"
               >
-                <button
-                  type="button"
-                  onClick={() => handleViewModeChange('desktop')}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 text-[10px] font-bold text-emerald-100/85 hover:text-white"
-                  title="Switch to Desktop Mode"
-                >
-                  <Monitor className="h-3 w-3" />
-                  <span>Desktop</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleViewModeChange('mobile')}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-[#FAF8F4] px-1.5 py-1 text-[10px] font-extrabold text-[#1B6B46]"
-                  title="Mobile Mode Active"
-                >
-                  <Smartphone className="h-3 w-3" />
-                  <span>Mobile</span>
-                </button>
-              </div>
+                <Monitor className="h-3 w-3" />
+                <span>Desktop</span>
+              </button>
 
               <button
                 type="button"
@@ -306,24 +380,10 @@ export function App() {
             </div>
           </div>
 
-          {/* Mobile Active Surface (WhatsApp Voice Tab or Live Map Tab) */}
+          {/* Mobile Active Surface */}
           <div className="relative flex-1 min-h-0 overflow-hidden">
-            {mobileTab === 'chat' ? (
-              <PhoneSimulator
-                language={language}
-                onLanguageChange={setLanguage}
-                chatTurns={chatTurns}
-                trucks={trucks}
-                onSubmitPreset={handleSubmitPreset}
-                onSubmitText={handleSubmitText}
-                selectedTruckId={selectedTruckId}
-                onSelectTruck={setSelectedTruckId}
-                isDark={isDark}
-                isMobileLayout={true}
-                onViewMapForTruck={handleViewMapForTruck}
-                autoSpeakSolution={autoSpeakSolution}
-                onToggleAutoSpeak={() => setAutoSpeakSolution((p) => !p)}
-              />
+            {mobileTab === 'primary' ? (
+              renderPrimaryPanel(true)
             ) : (
               <CorridorMap
                 trucks={trucks}
@@ -333,6 +393,8 @@ export function App() {
                 onMapStyleChange={setMapStyle}
                 viewMode={viewMode}
                 onViewModeChange={handleViewModeChange}
+                role={role}
+                onRoleChange={setRole}
                 isDark={isDark}
                 onToggleDark={handleToggleDark}
                 selectedTruckId={selectedTruckId}
@@ -363,21 +425,32 @@ export function App() {
           >
             <button
               type="button"
-              onClick={() => setMobileTab('chat')}
+              onClick={() => setMobileTab('primary')}
               className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-xl py-2 text-[12px] font-extrabold transition-all ${
-                mobileTab === 'chat'
-                  ? 'bg-[#1B6B46] text-[#FAF8F4] shadow-xs'
+                mobileTab === 'primary'
+                  ? role === 'driver'
+                    ? 'bg-[#D97706] text-white shadow-xs'
+                    : 'bg-[#1B6B46] text-[#FAF8F4] shadow-xs'
                   : isDark
                   ? 'text-emerald-200/70 hover:text-white'
                   : 'text-[#52635A] hover:text-[#18261F]'
               }`}
             >
-              <MessageSquare className="h-4 w-4" />
-              <span>WhatsApp Voice</span>
+              {role === 'driver' ? (
+                <>
+                  <Truck className="h-4 w-4" />
+                  <span>Driver Trips</span>
+                </>
+              ) : (
+                <>
+                  <MessageSquare className="h-4 w-4" />
+                  <span>WhatsApp Voice</span>
+                </>
+              )}
               {chatTurns.length > 0 && (
                 <span
                   className={`font-mono-num rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
-                    mobileTab === 'chat'
+                    mobileTab === 'primary'
                       ? 'bg-white/20 text-white'
                       : isDark
                       ? 'bg-emerald-400/18 text-emerald-300'
@@ -420,32 +493,20 @@ export function App() {
     );
   }
 
-  // ─── DESKTOP MODE (Signature 32% Phone Simulator + 68% Full-Bleed Map) ───
+  // ─── DESKTOP MODE (Signature 32% Role Panel + 68% Full-Bleed Map) ───
   return (
     <div
       className={`${themeClass} relative flex h-[100dvh] w-screen overflow-x-auto overflow-y-hidden transition-colors ${
         isDark ? 'bg-[#0A110E] text-[#ECFDF5]' : 'bg-[#FAF8F4] text-[#18261F]'
       }`}
     >
-      {/* Left 32% Field Surface — Slim Floating Phone Simulator */}
+      {/* Left 32% Field Surface — Seller WhatsApp Simulator OR Driver Dispatch Console */}
       <div
         className={`h-full w-[32%] min-w-[355px] max-w-[445px] shrink-0 border-r ${
           isDark ? 'border-emerald-400/12' : 'border-[#1B6B46]/12'
         }`}
       >
-        <PhoneSimulator
-          language={language}
-          onLanguageChange={setLanguage}
-          chatTurns={chatTurns}
-          trucks={trucks}
-          onSubmitPreset={handleSubmitPreset}
-          onSubmitText={handleSubmitText}
-          selectedTruckId={selectedTruckId}
-          onSelectTruck={setSelectedTruckId}
-          isDark={isDark}
-          autoSpeakSolution={autoSpeakSolution}
-          onToggleAutoSpeak={() => setAutoSpeakSolution((p) => !p)}
-        />
+        {renderPrimaryPanel(false)}
       </div>
 
       {/* Right 68% Dispatch Surface — Full-Bleed Interactive Corridor Map */}
@@ -458,6 +519,8 @@ export function App() {
           onMapStyleChange={setMapStyle}
           viewMode={viewMode}
           onViewModeChange={handleViewModeChange}
+          role={role}
+          onRoleChange={setRole}
           isDark={isDark}
           onToggleDark={handleToggleDark}
           selectedTruckId={selectedTruckId}
@@ -466,7 +529,6 @@ export function App() {
           onResetDemo={handleResetDemo}
         />
 
-        {/* Subtle Pool-Drop / Mic Notice Toast */}
         {toastNotice && (
           <div className="pointer-events-none absolute top-16 left-1/2 z-[1100] -translate-x-1/2 animate-card-pop">
             <div className="rounded-full border border-emerald-400/25 bg-[#18261F]/94 px-4 py-1.5 text-[12px] font-bold text-[#FAF8F4] shadow-lg backdrop-blur-md">
