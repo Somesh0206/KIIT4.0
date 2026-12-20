@@ -520,7 +520,11 @@ export function CorridorMap({
       const breakdownHtml = villageLoads
         .map(({ load }) => {
           const c = CROP_CATALOG[load.cropId];
-          return `<div>${c.emoji} <strong>${load.weightKg} kg ${c.names.en}</strong> — ₹${load.splitFare} <span style="text-decoration:line-through;opacity:0.6;">₹${load.soloAutoFare}</span> (${load.savingsPercent}% saved)</div>`;
+          const label = load.customItemName ?? c.names.en;
+          const storeLine = load.storeAddress
+            ? `<div style="font-size:10.5px;opacity:0.78;margin-left:18px;">🏡 ${load.farmerName} · ${load.storeAddress}</div>`
+            : '';
+          return `<div>${c.emoji} <strong>${load.weightKg} kg ${label}</strong> — ₹${load.splitFare} <span style="text-decoration:line-through;opacity:0.6;">₹${load.soloAutoFare}</span> (${load.savingsPercent}% saved)${storeLine}</div>`;
         })
         .join('');
 

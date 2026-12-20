@@ -11,14 +11,17 @@ import {
 } from 'lucide-react';
 import {
   computeCorridorKPIs,
+  createCustomDriverTruck,
   createInitialTrucks,
   matchLoadToBackhaul,
   parseFarmerMessage,
   resetLoadCounter,
   resetParserState,
   type BackhaulTruck,
+  type CustomDriverInput,
   type FarmerLoadInput,
   type LanguageCode,
+  type SellerProfile,
 } from './utils/matchingEngine';
 import { VOICE_PRESETS, type VoicePreset } from './data/translations';
 import {
@@ -67,6 +70,7 @@ export function App() {
   trucksRef.current = trucks;
 
   const [chatTurns, setChatTurns] = useState<ChatTurn[]>([]);
+  const [sellerProfile, setSellerProfile] = useState<SellerProfile | null>(null);
   const [selectedTruckId, setSelectedTruckId] = useState<string | null>(null);
   const [toastNotice, setToastNotice] = useState<string | null>(null);
   const simulatedPresetIndexRef = useRef(0);
@@ -160,6 +164,10 @@ export function App() {
       const transcript = preset.transcript[language];
       dispatchLoad(
         {
+          farmerName: sellerProfile?.sellerName,
+          storeAddress: sellerProfile
+            ? `${sellerProfile.farmOrStoreName}, ${sellerProfile.address}`
+            : undefined,
           cropId: preset.cropId,
           weightKg: preset.weightKg,
           villageId: preset.villageId,
@@ -171,15 +179,49 @@ export function App() {
         { isVoiceNote: true, duration: preset.duration }
       );
     },
-    [dispatchLoad, language]
+    [dispatchLoad, language, sellerProfile]
   );
 
   const handleSubmitText = useCallback(
     (text: string, meta?: VoiceSubmissionMeta) => {
       const parsed = parseFarmerMessage(text, language);
-      dispatchLoad(parsed, text, meta ?? { isVoiceNote: false });
+      dispatchLoad(
+        {
+          ...parsed,
+          farmerName: parsed.farmerName ?? sellerProfile?.sellerName,
+          storeAddress:
+            parsed.storeAddress ??
+            (sellerProfile
+              ? `${sellerProfile.farmOrStoreName}, ${sellerProfile.address}`
+              : undefined),
+        },
+        text,
+        meta ?? { isVoiceNote: false }
+      );
     },
-    [dispatchLoad, language]
+    [dispatchLoad, language, sellerProfile]
+  );
+
+  const handleSubmitSellerListing = useCallback(
+    (input: FarmerLoadInput, transcript: string, profile: SellerProfile) => {
+      setSellerProfile(profile);
+      dispatchLoad(input, transcript, { isVoiceNote: false });
+    },
+    [dispatchLoad]
+  );
+
+  const handleAddDriverTruck = useCallback(
+    (input: CustomDriverInput) => {
+      const newTruck = createCustomDriverTruck(input);
+      const updated = [newTruck, ...trucksRef.current];
+      trucksRef.current = updated;
+      setTrucks(updated);
+      setSelectedTruckId(newTruck.id);
+      showNotice(
+        `Registered ${newTruck.driverName} (${newTruck.vehicleModel} · ${newTruck.plateNumber}) on live corridor!`
+      );
+    },
+    [showNotice]
   );
 
   const handleSimulateIncomingFarmerLoad = useCallback(() => {
@@ -227,6 +269,7 @@ export function App() {
     const fresh = createInitialTrucks();
     trucksRef.current = fresh;
     setTrucks(fresh);
+    setSellerProfile(null);
     setSelectedTruckId(null);
     setToastNotice(null);
   }, []);
@@ -265,6 +308,9 @@ export function App() {
         onLanguageChange={setLanguage}
         chatTurns={chatTurns}
         trucks={trucks}
+        sellerProfile={sellerProfile}
+        onSaveSellerProfile={setSellerProfile}
+        onSubmitSellerListing={handleSubmitSellerListing}
         onSubmitPreset={handleSubmitPreset}
         onSubmitText={handleSubmitText}
         selectedTruckId={selectedTruckId}
@@ -283,6 +329,7 @@ export function App() {
         selectedTruckId={selectedTruckId}
         onSelectTruck={setSelectedTruckId}
         onToggleDriverAccept={handleToggleDriverAccept}
+        onAddDriverTruck={handleAddDriverTruck}
         onSimulateIncomingFarmerLoad={handleSimulateIncomingFarmerLoad}
         isDark={isDark}
         isMobileLayout={isMobileLayout}

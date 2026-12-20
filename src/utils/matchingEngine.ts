@@ -4,6 +4,8 @@ export type LanguageCode = 'en' | 'hi' | 'or';
 
 export type SpoilageUrgency = 'critical' | 'moderate' | 'low';
 
+export type ProduceCategory = 'vegetable' | 'fruit' | 'grocery';
+
 export type CropId =
   | 'tomatoes'
   | 'brinjal'
@@ -12,7 +14,13 @@ export type CropId =
   | 'greens'
   | 'milk'
   | 'potato'
-  | 'okra';
+  | 'okra'
+  | 'mango'
+  | 'banana'
+  | 'papaya'
+  | 'pulses'
+  | 'spices'
+  | 'grocery_pack';
 
 export interface Village {
   id: string;
@@ -33,6 +41,7 @@ export interface MandiHub {
 
 export interface CropMeta {
   id: CropId;
+  category: ProduceCategory;
   emoji: string;
   urgency: SpoilageUrgency;
   spoilageWeight: number;
@@ -42,9 +51,28 @@ export interface CropMeta {
   keywords: string[];
 }
 
+export interface SellerProfile {
+  sellerName: string;
+  farmOrStoreName: string;
+  address: string;
+  villageId: string;
+}
+
+export interface CustomDriverInput {
+  driverName: string;
+  vehicleModel: string;
+  plateNumber: string;
+  departureWindow: string;
+  corridorId: 'pipili-bbsr' | 'khordha-bbsr' | 'bbsr-khordha';
+  maxCapacityKg: number;
+}
+
 export interface FarmerLoadInput {
   id?: string;
   farmerName?: string;
+  storeAddress?: string;
+  category?: ProduceCategory;
+  customItemName?: string;
   cropId: CropId;
   weightKg: number;
   villageId: string;
@@ -57,6 +85,9 @@ export interface FarmerLoadInput {
 export interface PooledLoad {
   id: string;
   farmerName: string;
+  storeAddress?: string;
+  category: ProduceCategory;
+  customItemName?: string;
   cropId: CropId;
   weightKg: number;
   villageId: string;
@@ -100,6 +131,7 @@ export interface BackhaulTruck {
   driverExtraEarnings: number;
   driverAccepted: boolean;
   departureWindow: string;
+  isCustomDriver?: boolean;
 }
 
 export interface MatchResult {
@@ -182,6 +214,7 @@ export const RURAL_VILLAGES: Village[] = [
 export const CROP_CATALOG: Record<CropId, CropMeta> = {
   tomatoes: {
     id: 'tomatoes',
+    category: 'vegetable',
     emoji: '🍅',
     urgency: 'critical',
     spoilageWeight: 1.5,
@@ -196,6 +229,7 @@ export const CROP_CATALOG: Record<CropId, CropMeta> = {
   },
   greens: {
     id: 'greens',
+    category: 'vegetable',
     emoji: '🥬',
     urgency: 'critical',
     spoilageWeight: 1.55,
@@ -210,6 +244,7 @@ export const CROP_CATALOG: Record<CropId, CropMeta> = {
   },
   milk: {
     id: 'milk',
+    category: 'grocery',
     emoji: '🥛',
     urgency: 'critical',
     spoilageWeight: 1.6,
@@ -224,6 +259,7 @@ export const CROP_CATALOG: Record<CropId, CropMeta> = {
   },
   brinjal: {
     id: 'brinjal',
+    category: 'vegetable',
     emoji: '🍆',
     urgency: 'moderate',
     spoilageWeight: 1.15,
@@ -238,6 +274,7 @@ export const CROP_CATALOG: Record<CropId, CropMeta> = {
   },
   okra: {
     id: 'okra',
+    category: 'vegetable',
     emoji: '🫛',
     urgency: 'moderate',
     spoilageWeight: 1.18,
@@ -250,8 +287,54 @@ export const CROP_CATALOG: Record<CropId, CropMeta> = {
     names: { en: 'Okra / Bhindi', hi: 'भिंडी', or: 'ଭେଣ୍ଡି' },
     keywords: ['okra', 'bhindi', 'bhendi', 'भिंडी', 'ଭେଣ୍ଡି'],
   },
+  mango: {
+    id: 'mango',
+    category: 'fruit',
+    emoji: '🥭',
+    urgency: 'critical',
+    spoilageWeight: 1.45,
+    countdownLabel: {
+      en: 'Critical · <2h ripe risk',
+      hi: 'अति आवश्यक · <2 घंटे',
+      or: 'ଜରୁରୀ · <୨ ଘଣ୍ଟା',
+    },
+    defaultPickupWindow: '5:55 AM',
+    names: { en: 'Mangoes', hi: 'आम', or: 'ଆମ୍ବ' },
+    keywords: ['mango', 'mangoes', 'aam', 'amba', 'आम', 'ଆମ୍ବ'],
+  },
+  banana: {
+    id: 'banana',
+    category: 'fruit',
+    emoji: '🍌',
+    urgency: 'moderate',
+    spoilageWeight: 1.2,
+    countdownLabel: {
+      en: 'Moderate · <3h window',
+      hi: 'मध्यम · <3 घंटे',
+      or: 'ମଧ୍ୟମ · <୩ ଘଣ୍ଟା',
+    },
+    defaultPickupWindow: '6:15 AM',
+    names: { en: 'Bananas', hi: 'केला', or: 'କଦଳୀ' },
+    keywords: ['banana', 'bananas', 'kela', 'kadali', 'केला', 'କଦଳୀ'],
+  },
+  papaya: {
+    id: 'papaya',
+    category: 'fruit',
+    emoji: '🍈',
+    urgency: 'moderate',
+    spoilageWeight: 1.22,
+    countdownLabel: {
+      en: 'Moderate · <3h window',
+      hi: 'मध्यम · <3 घंटे',
+      or: 'ମଧ୍ୟମ · <୩ ଘଣ୍ଟା',
+    },
+    defaultPickupWindow: '6:20 AM',
+    names: { en: 'Papaya / Guava', hi: 'पपीता / अमरूद', or: 'ଅମୃତଭଣ୍ଡା' },
+    keywords: ['papaya', 'guava', 'fruit', 'fruits', 'पपीता', 'फल', 'ଫଳ'],
+  },
   paddy: {
     id: 'paddy',
+    category: 'grocery',
     emoji: '🌾',
     urgency: 'low',
     spoilageWeight: 0.85,
@@ -261,11 +344,12 @@ export const CROP_CATALOG: Record<CropId, CropMeta> = {
       or: 'ସ୍ଥିର · ଶୁଖିଲା ଧାନ',
     },
     defaultPickupWindow: '7:00 AM',
-    names: { en: 'Paddy', hi: 'धान', or: 'ଧାନ' },
+    names: { en: 'Paddy / Rice', hi: 'धान / चावल', or: 'ଧାନ / ଚାଉଳ' },
     keywords: ['paddy', 'rice', 'grain', 'dhan', 'dhana', 'धान', 'अनाज', 'ଧାନ'],
   },
   onion: {
     id: 'onion',
+    category: 'vegetable',
     emoji: '🧅',
     urgency: 'low',
     spoilageWeight: 0.9,
@@ -280,6 +364,7 @@ export const CROP_CATALOG: Record<CropId, CropMeta> = {
   },
   potato: {
     id: 'potato',
+    category: 'vegetable',
     emoji: '🥔',
     urgency: 'low',
     spoilageWeight: 0.88,
@@ -291,6 +376,51 @@ export const CROP_CATALOG: Record<CropId, CropMeta> = {
     defaultPickupWindow: '6:55 AM',
     names: { en: 'Potatoes', hi: 'आलू', or: 'ଆଳୁ' },
     keywords: ['potato', 'potatoes', 'aloo', 'alu', 'आलू', 'ଆଳୁ'],
+  },
+  pulses: {
+    id: 'pulses',
+    category: 'grocery',
+    emoji: '🫘',
+    urgency: 'low',
+    spoilageWeight: 0.85,
+    countdownLabel: {
+      en: 'Stable · Dry Grocery',
+      hi: 'स्थिर · दाल / किराना',
+      or: 'ସ୍ଥିର · ଡାଲି',
+    },
+    defaultPickupWindow: '7:05 AM',
+    names: { en: 'Pulses / Dal', hi: 'दाल / दलहन', or: 'ଡାଲି' },
+    keywords: ['dal', 'dahl', 'pulse', 'pulses', 'lentil', 'दाल', 'ଡାଲି'],
+  },
+  spices: {
+    id: 'spices',
+    category: 'grocery',
+    emoji: '🌶️',
+    urgency: 'low',
+    spoilageWeight: 0.88,
+    countdownLabel: {
+      en: 'Stable · Spices & Oil',
+      hi: 'स्थिर · मसाले / तेल',
+      or: 'ସ୍ଥିର · ମସଲା',
+    },
+    defaultPickupWindow: '7:10 AM',
+    names: { en: 'Spices & Oil', hi: 'मसाले और तेल', or: 'ମସଲା ଓ ତେଲ' },
+    keywords: ['spice', 'spices', 'turmeric', 'chilli', 'oil', 'मसाला', 'ମସଲା'],
+  },
+  grocery_pack: {
+    id: 'grocery_pack',
+    category: 'grocery',
+    emoji: '🛒',
+    urgency: 'low',
+    spoilageWeight: 0.86,
+    countdownLabel: {
+      en: 'Stable · Mixed Grocery',
+      hi: 'स्थिर · किराना सामान',
+      or: 'ସ୍ଥିର · ଗ୍ରୋସରୀ',
+    },
+    defaultPickupWindow: '7:00 AM',
+    names: { en: 'Mixed Grocery', hi: 'किराना सामान', or: 'ଗ୍ରୋସରୀ ସାମଗ୍ରୀ' },
+    keywords: ['grocery', 'groceries', 'kirana', 'ration', 'किराना', 'ଗ୍ରୋସରୀ'],
   },
 };
 
@@ -467,6 +597,80 @@ export function createInitialTrucks(): BackhaulTruck[] {
       departureWindow: '6:15 – 7:10 AM',
     },
   ];
+}
+
+export function createCustomDriverTruck(input: CustomDriverInput): BackhaulTruck {
+  const bbsr = MANDI_HUBS[0];
+  const khordha = MANDI_HUBS[1];
+
+  const corridorRoutes: Record<
+    CustomDriverInput['corridorId'],
+    {
+      originName: string;
+      destinationHub: MandiHub;
+      route: Coordinates[];
+    }
+  > = {
+    'pipili-bbsr': {
+      originName: 'Sakhigopal / Pipili Return',
+      destinationHub: bbsr,
+      route: [
+        [20.0485, 85.792],
+        [20.116, 85.822],
+        [20.189, 85.814],
+        bbsr.coords,
+      ],
+    },
+    'khordha-bbsr': {
+      originName: 'Khordha Town Return',
+      destinationHub: bbsr,
+      route: [
+        khordha.coords,
+        [20.172, 85.702],
+        [20.228, 85.734],
+        bbsr.coords,
+      ],
+    },
+    'bbsr-khordha': {
+      originName: 'BBSR Depot Return',
+      destinationHub: khordha,
+      route: [
+        bbsr.coords,
+        [20.238, 85.714],
+        [20.194, 85.662],
+        khordha.coords,
+      ],
+    },
+  };
+
+  const chosen = corridorRoutes[input.corridorId];
+  const firstWord = input.driverName.trim().split(/\s+/)[0] || 'My';
+  const shortModel = input.vehicleModel.split(' ').slice(0, 2).join(' ');
+
+  return {
+    id: `truck-custom-${Date.now()}`,
+    plateNumber: input.plateNumber.trim().toUpperCase() || 'OD-02-NEW-0001',
+    name: `${firstWord}'s ${shortModel}`,
+    driverName: input.driverName.trim(),
+    vehicleModel: input.vehicleModel,
+    originName: chosen.originName,
+    originCoords: chosen.route[0],
+    destinationHubId: chosen.destinationHub.id,
+    destinationName: chosen.destinationHub.shortName,
+    destinationCoords: chosen.destinationHub.coords,
+    maxCapacityKg: input.maxCapacityKg,
+    baseReturnRoute: chosen.route,
+    activeRoute: chosen.route,
+    baseEmptyKm: routeDistanceKm(chosen.route),
+    detourKm: 0,
+    currentLoadKg: 0,
+    fillPercent: 0,
+    pooledLoads: [],
+    driverExtraEarnings: 0,
+    driverAccepted: false,
+    departureWindow: input.departureWindow.trim() || '6:00 – 7:00 AM',
+    isCustomDriver: true,
+  };
 }
 
 // ─── Economics & Dynamic Split-Fare Engine ───────────────────────────────────
@@ -660,6 +864,9 @@ export function matchLoadToBackhaul(
   const pendingLoad: PooledLoad = {
     id: loadId,
     farmerName,
+    storeAddress: newLoad.storeAddress,
+    category: newLoad.category ?? crop.category,
+    customItemName: newLoad.customItemName,
     cropId: crop.id,
     weightKg: newLoad.weightKg,
     villageId: village.id,
@@ -669,7 +876,7 @@ export function matchLoadToBackhaul(
     pickupWindow: newLoad.pickupWindow ?? crop.defaultPickupWindow,
     rawTranscript:
       newLoad.rawTranscript ??
-      `${newLoad.weightKg} kg ${crop.names.en}, ${village.name} to ${best.truck.destinationName}`,
+      `${newLoad.weightKg} kg ${newLoad.customItemName ?? crop.names.en}, ${village.name} to ${best.truck.destinationName}`,
     language: newLoad.language ?? 'en',
     truckId: best.truck.id,
     marginalDetourKm: best.marginalDetourKm,

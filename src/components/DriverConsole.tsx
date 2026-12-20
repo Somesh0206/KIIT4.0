@@ -6,12 +6,15 @@ import {
   MapPin,
   PlusCircle,
   Square,
+  UserPlus,
   Volume2,
+  X,
 } from 'lucide-react';
 import {
   CROP_CATALOG,
   RURAL_VILLAGES,
   type BackhaulTruck,
+  type CustomDriverInput,
   type LanguageCode,
 } from '../utils/matchingEngine';
 import {
@@ -27,6 +30,7 @@ interface DriverConsoleProps {
   selectedTruckId: string | null;
   onSelectTruck: (truckId: string) => void;
   onToggleDriverAccept: (truckId: string) => void;
+  onAddDriverTruck: (input: CustomDriverInput) => void;
   onSimulateIncomingFarmerLoad: () => void;
   isDark?: boolean;
   isMobileLayout?: boolean;
@@ -39,6 +43,20 @@ const LANGUAGES: { code: LanguageCode; label: string }[] = [
   { code: 'or', label: 'ଓଡ଼ିଆ' },
 ];
 
+const VEHICLE_OPTIONS = [
+  { model: 'Tata Ace Gold', capacityKg: 500 },
+  { model: 'Mahindra Bolero Pik-Up', capacityKg: 750 },
+  { model: 'Ashok Leyland Dost+', capacityKg: 650 },
+  { model: 'Mahindra Jeeto', capacityKg: 600 },
+  { model: 'Piaggio Ape Xtra', capacityKg: 400 },
+];
+
+const TIMING_CHIPS = [
+  '5:30 – 6:30 AM',
+  '6:00 – 7:00 AM',
+  '7:00 – 8:30 AM',
+];
+
 export function DriverConsole({
   trucks,
   language,
@@ -46,12 +64,42 @@ export function DriverConsole({
   selectedTruckId,
   onSelectTruck,
   onToggleDriverAccept,
+  onAddDriverTruck,
   onSimulateIncomingFarmerLoad,
   isDark = false,
   isMobileLayout = false,
   onViewMapForTruck,
 }: DriverConsoleProps) {
   const [speakingTruckId, setSpeakingTruckId] = useState<string | null>(null);
+  const [showAddForm, setShowAddForm] = useState(false);
+
+  // Driver details form state
+  const [driverName, setDriverName] = useState('');
+  const [vehicleModel, setVehicleModel] = useState(VEHICLE_OPTIONS[0].model);
+  const [plateNumber, setPlateNumber] = useState('');
+  const [departureWindow, setDepartureWindow] = useState('6:00 – 7:00 AM');
+  const [corridorId, setCorridorId] =
+    useState<CustomDriverInput['corridorId']>('pipili-bbsr');
+
+  const handleCreateDriver = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!driverName.trim() || !plateNumber.trim()) return;
+    const selectedVehicle =
+      VEHICLE_OPTIONS.find((v) => v.model === vehicleModel) ?? VEHICLE_OPTIONS[0];
+
+    onAddDriverTruck({
+      driverName: driverName.trim(),
+      vehicleModel: selectedVehicle.model,
+      plateNumber: plateNumber.trim().toUpperCase(),
+      departureWindow: departureWindow.trim() || '6:00 – 7:00 AM',
+      corridorId,
+      maxCapacityKg: selectedVehicle.capacityKg,
+    });
+
+    setDriverName('');
+    setPlateNumber('');
+    setShowAddForm(false);
+  };
 
   const handleSpeakDispatch = (truck: BackhaulTruck) => {
     if (speakingTruckId === truck.id) {
@@ -81,6 +129,10 @@ export function DriverConsole({
     (sum, t) => sum + t.driverExtraEarnings,
     0
   );
+
+  const inputClass = isDark
+    ? 'w-full rounded-xl border border-amber-400/25 bg-[#0E1713] px-2.5 py-1.5 text-[12px] font-medium text-[#ECFDF5] placeholder:text-emerald-200/45 focus:border-amber-400 focus:outline-none'
+    : 'w-full rounded-xl border border-[#1B6B46]/20 bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#18261F] placeholder:text-[#52635A]/70 focus:border-[#D97706] focus:outline-none';
 
   const innerContent = (
     <div
@@ -126,43 +178,211 @@ export function DriverConsole({
                 </p>
               </div>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setShowAddForm((prev) => !prev)}
+              className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-extrabold transition-all ${
+                showAddForm
+                  ? 'bg-white text-[#B45309]'
+                  : 'bg-black/22 text-white hover:bg-black/32'
+              }`}
+            >
+              {showAddForm ? (
+                <>
+                  <X className="h-3 w-3" />
+                  <span>Close</span>
+                </>
+              ) : (
+                <>
+                  <UserPlus className="h-3 w-3" />
+                  <span>Add Details</span>
+                </>
+              )}
+            </button>
           </div>
         )}
 
-        {/* Language Toggle Pills */}
-        <div
-          className="flex items-center gap-1 rounded-full bg-black/22 p-0.5"
-          role="tablist"
-          aria-label="Select Language"
-        >
-          {LANGUAGES.map((lang) => {
-            const active = language === lang.code;
-            return (
-              <button
-                key={lang.code}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => onLanguageChange(lang.code)}
-                className={`flex-1 cursor-pointer rounded-full px-2 py-1 text-[11px] font-bold transition-all ${
-                  active
-                    ? 'bg-[#FAF8F4] text-[#B45309] shadow-xs'
-                    : 'text-amber-100/85 hover:text-white'
-                }`}
-              >
-                {lang.label}
-              </button>
-            );
-          })}
+        {/* Language Toggle Pills (+ Add Driver Details button in Mobile Mode) */}
+        <div className="flex items-center gap-1.5">
+          <div
+            className="flex flex-1 items-center gap-1 rounded-full bg-black/22 p-0.5"
+            role="tablist"
+            aria-label="Select Language"
+          >
+            {LANGUAGES.map((lang) => {
+              const active = language === lang.code;
+              return (
+                <button
+                  key={lang.code}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => onLanguageChange(lang.code)}
+                  className={`flex-1 cursor-pointer rounded-full px-2 py-1 text-[11px] font-bold transition-all ${
+                    active
+                      ? 'bg-[#FAF8F4] text-[#B45309] shadow-xs'
+                      : 'text-amber-100/85 hover:text-white'
+                  }`}
+                >
+                  {lang.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {isMobileLayout && (
+            <button
+              type="button"
+              onClick={() => setShowAddForm((prev) => !prev)}
+              className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-extrabold ${
+                showAddForm
+                  ? 'bg-white text-[#B45309]'
+                  : 'bg-black/25 text-white'
+              }`}
+            >
+              <UserPlus className="h-3 w-3" />
+              <span>{showAddForm ? 'Close' : 'Add Driver'}</span>
+            </button>
+          )}
         </div>
       </header>
 
-      {/* Scrollable Returning Trucks & Pooled Pickup Stops */}
+      {/* Scrollable Content: Optional Add Driver Form + Returning Trucks List */}
       <div
         className={`chat-scroller flex-1 space-y-2.5 overflow-y-auto px-3 py-3 ${
           isDark ? 'wa-paper-bg-dark' : 'wa-paper-bg'
         }`}
       >
+        {/* Collapsible Driver Registration Form */}
+        {showAddForm && (
+          <form
+            onSubmit={handleCreateDriver}
+            className={`animate-card-pop space-y-2 rounded-2xl border-2 p-3 shadow-md ${
+              isDark
+                ? 'border-amber-400/40 bg-[#15241D]'
+                : 'border-[#D97706]/40 bg-white'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-[13px] font-extrabold">
+                Register Your Truck & Timings
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowAddForm(false)}
+                className="cursor-pointer rounded-lg p-0.5 opacity-70 hover:opacity-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div>
+              <label className="mb-0.5 block text-[10.5px] font-bold opacity-80">
+                Driver Name *
+              </label>
+              <input
+                type="text"
+                required
+                value={driverName}
+                onChange={(e) => setDriverName(e.target.value)}
+                placeholder="e.g. Sujit Patra"
+                className={inputClass}
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="mb-0.5 block text-[10.5px] font-bold opacity-80">
+                  Vehicle Type *
+                </label>
+                <select
+                  value={vehicleModel}
+                  onChange={(e) => setVehicleModel(e.target.value)}
+                  className={inputClass}
+                >
+                  {VEHICLE_OPTIONS.map((v) => (
+                    <option key={v.model} value={v.model}>
+                      {v.model} ({v.capacityKg}kg)
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-0.5 block text-[10.5px] font-bold opacity-80">
+                  Number Plate *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={plateNumber}
+                  onChange={(e) => setPlateNumber(e.target.value.toUpperCase())}
+                  placeholder="OD-02-AB-1234"
+                  className={`${inputClass} font-mono-num uppercase`}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-0.5 block text-[10.5px] font-bold opacity-80">
+                Return Timings *
+              </label>
+              <input
+                type="text"
+                required
+                value={departureWindow}
+                onChange={(e) => setDepartureWindow(e.target.value)}
+                placeholder="e.g. 6:00 – 7:00 AM"
+                className={inputClass}
+              />
+              <div className="mt-1 flex flex-wrap gap-1">
+                {TIMING_CHIPS.map((slot) => (
+                  <button
+                    key={slot}
+                    type="button"
+                    onClick={() => setDepartureWindow(slot)}
+                    className={`cursor-pointer rounded-md px-1.5 py-0.5 text-[9.5px] font-bold transition-colors ${
+                      departureWindow === slot
+                        ? 'bg-[#D97706] text-white'
+                        : isDark
+                        ? 'bg-white/10 text-emerald-100'
+                        : 'bg-[#FAF8F4] text-[#52635A] border border-[#1B6B46]/15'
+                    }`}
+                  >
+                    {slot}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-0.5 block text-[10.5px] font-bold opacity-80">
+                Empty Return Corridor
+              </label>
+              <select
+                value={corridorId}
+                onChange={(e) =>
+                  setCorridorId(e.target.value as CustomDriverInput['corridorId'])
+                }
+                className={inputClass}
+              >
+                <option value="pipili-bbsr">Sakhigopal / Pipili → BBSR Mandi</option>
+                <option value="khordha-bbsr">Khordha / Jatni → BBSR Mandi</option>
+                <option value="bbsr-khordha">BBSR / Mendhasal → Khordha Cold Hub</option>
+              </select>
+            </div>
+
+            <button
+              type="submit"
+              className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#D97706] py-2 text-[12px] font-extrabold text-white shadow-xs transition-colors hover:bg-[#B45309]"
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              <span>Save & Add Truck to Live Corridor</span>
+            </button>
+          </form>
+        )}
+
         {trucks.map((truck) => {
           const isMatched = truck.pooledLoads.length > 0;
           const isSelected = selectedTruckId === truck.id;
@@ -193,10 +413,15 @@ export function DriverConsole({
               {/* Truck Top Row */}
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="font-display text-[13.5px] font-extrabold truncate">
                       {truck.name}
                     </span>
+                    {truck.isCustomDriver && (
+                      <span className="rounded-md bg-[#D97706] px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-white">
+                        Your Truck
+                      </span>
+                    )}
                     <span
                       className={`font-mono-num rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
                         isMatched
@@ -214,7 +439,8 @@ export function DriverConsole({
                       isDark ? 'text-emerald-200/70' : 'text-[#52635A]'
                     }`}
                   >
-                    {truck.driverName} · {truck.plateNumber}
+                    {truck.driverName} · {truck.vehicleModel} ·{' '}
+                    <span className="font-mono-num">{truck.plateNumber}</span>
                   </div>
                 </div>
 
@@ -237,7 +463,9 @@ export function DriverConsole({
                       isDark ? 'text-emerald-200/60' : 'text-[#52635A]'
                     }`}
                   >
-                    {truck.detourKm > 0 ? `+${truck.detourKm} km detour` : `${truck.baseEmptyKm} km empty`}
+                    {truck.detourKm > 0
+                      ? `+${truck.detourKm} km detour`
+                      : `${truck.baseEmptyKm} km empty`}
                   </div>
                 </div>
               </div>
@@ -279,30 +507,46 @@ export function DriverConsole({
                     const village =
                       RURAL_VILLAGES.find((v) => v.id === load.villageId) ??
                       RURAL_VILLAGES[0];
+                    const itemDisplay =
+                      load.customItemName ?? crop.names[language];
                     return (
                       <div
                         key={load.id}
-                        className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 text-[11px] ${
+                        className={`rounded-xl border px-2.5 py-1.5 text-[11px] ${
                           isDark
                             ? 'border-emerald-400/15 bg-[#0E1713]'
                             : 'border-[#1B6B46]/12 bg-[#FAF8F4]'
                         }`}
                       >
-                        <span className="flex items-center gap-1.5 min-w-0 font-bold">
-                          <span className="text-base leading-none">{crop.emoji}</span>
-                          <span className="truncate">
-                            {load.weightKg} kg {crop.names[language]} ·{' '}
-                            {village.localName[language]}
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="flex items-center gap-1.5 min-w-0 font-bold">
+                            <span className="text-base leading-none">
+                              {crop.emoji}
+                            </span>
+                            <span className="truncate">
+                              {load.weightKg} kg {itemDisplay} ·{' '}
+                              {village.localName[language]}
+                            </span>
                           </span>
-                        </span>
-                        <span className="font-mono-num shrink-0 font-extrabold text-[#1B6B46] dark:text-emerald-300">
-                          {load.pickupWindow}
-                        </span>
+                          <span className="font-mono-num shrink-0 font-extrabold text-[#1B6B46] dark:text-emerald-300">
+                            {load.pickupWindow}
+                          </span>
+                        </div>
+                        {(load.storeAddress || load.farmerName) && (
+                          <div
+                            className={`mt-0.5 truncate text-[10px] font-medium ${
+                              isDark ? 'text-emerald-200/60' : 'text-[#52635A]'
+                            }`}
+                          >
+                            Seller: {load.farmerName}
+                            {load.storeAddress ? ` · ${load.storeAddress}` : ''}
+                          </div>
+                        )}
                       </div>
                     );
                   })}
 
-                  {/* Driver Action Buttons: One-Tap Accept + Hear Voice Dispatch + Nav */}
+                  {/* Driver Action Buttons */}
                   <div className="mt-2 flex flex-col gap-1.5">
                     <button
                       type="button"
@@ -318,10 +562,13 @@ export function DriverConsole({
                     >
                       <CheckCircle2 className="h-4 w-4" />
                       {truck.driverAccepted ? (
-                        <span>Accepted · +₹{truck.driverExtraEarnings} Locked ✓</span>
+                        <span>
+                          Accepted · +₹{truck.driverExtraEarnings} Locked ✓
+                        </span>
                       ) : (
                         <span>
-                          Accept +₹{truck.driverExtraEarnings} extra on return trip
+                          Accept +₹{truck.driverExtraEarnings} extra on return
+                          trip
                         </span>
                       )}
                     </button>
@@ -421,9 +668,9 @@ export function DriverConsole({
         })}
       </div>
 
-      {/* Bottom Quick Action for Driver Demo */}
+      {/* Bottom Quick Actions for Driver */}
       <div
-        className={`shrink-0 border-t px-3 py-2.5 ${
+        className={`shrink-0 border-t px-3 py-2.5 space-y-1.5 ${
           isDark
             ? 'border-emerald-400/15 bg-[#121E18]'
             : 'border-[#1B6B46]/12 bg-[#FAF8F4]'
@@ -431,8 +678,25 @@ export function DriverConsole({
       >
         <button
           type="button"
+          onClick={() => setShowAddForm((prev) => !prev)}
+          className={`flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border py-2 text-[12px] font-extrabold transition-all active:scale-[0.985] ${
+            isDark
+              ? 'border-amber-400/35 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+              : 'border-[#D97706]/35 bg-amber-50 text-[#B45309] hover:bg-amber-100'
+          }`}
+        >
+          <UserPlus className="h-4 w-4" />
+          <span>
+            {showAddForm
+              ? 'Hide Driver Details Form'
+              : '+ Add My Driver & Vehicle Details'}
+          </span>
+        </button>
+
+        <button
+          type="button"
           onClick={onSimulateIncomingFarmerLoad}
-          className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-[#1B6B46] py-2.5 text-[12.5px] font-extrabold text-[#FAF8F4] shadow-sm transition-all hover:bg-[#145335] active:scale-[0.985]"
+          className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#1B6B46] py-2 text-[12px] font-extrabold text-[#FAF8F4] shadow-sm transition-all hover:bg-[#145335] active:scale-[0.985]"
         >
           <PlusCircle className="h-4 w-4" />
           <span>Simulate Incoming Farmer Pickup Request</span>

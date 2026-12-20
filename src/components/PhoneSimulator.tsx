@@ -12,17 +12,23 @@ import {
   ShieldCheck,
   Sparkles,
   Square,
+  Store,
   TrendingDown,
   Truck,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import {
   CROP_CATALOG,
   RURAL_VILLAGES,
   type BackhaulTruck,
+  type CropId,
+  type FarmerLoadInput,
   type LanguageCode,
   type PooledLoad,
+  type ProduceCategory,
+  type SellerProfile,
 } from '../utils/matchingEngine';
 import {
   UI_STRINGS,
@@ -65,6 +71,13 @@ interface PhoneSimulatorProps {
   onLanguageChange: (lang: LanguageCode) => void;
   chatTurns: ChatTurn[];
   trucks: BackhaulTruck[];
+  sellerProfile: SellerProfile | null;
+  onSaveSellerProfile: (profile: SellerProfile) => void;
+  onSubmitSellerListing: (
+    input: FarmerLoadInput,
+    transcript: string,
+    profile: SellerProfile
+  ) => void;
   onSubmitPreset: (preset: VoicePreset) => void;
   onSubmitText: (text: string, meta?: VoiceSubmissionMeta) => void;
   selectedTruckId: string | null;
@@ -87,6 +100,9 @@ export function PhoneSimulator({
   onLanguageChange,
   chatTurns,
   trucks,
+  sellerProfile,
+  onSaveSellerProfile,
+  onSubmitSellerListing,
   onSubmitPreset,
   onSubmitText,
   selectedTruckId,
@@ -98,6 +114,22 @@ export function PhoneSimulator({
   onToggleAutoSpeak,
 }: PhoneSimulatorProps) {
   const [inputText, setInputText] = useState('');
+  const [showSellerForm, setShowSellerForm] = useState(false);
+  const [sellerName, setSellerName] = useState(sellerProfile?.sellerName ?? '');
+  const [farmOrStoreName, setFarmOrStoreName] = useState(
+    sellerProfile?.farmOrStoreName ?? ''
+  );
+  const [storeAddress, setStoreAddress] = useState(sellerProfile?.address ?? '');
+  const [formVillageId, setFormVillageId] = useState(
+    sellerProfile?.villageId ?? RURAL_VILLAGES[0].id
+  );
+  const [formCategory, setFormCategory] =
+    useState<ProduceCategory>('vegetable');
+  const [formCropId, setFormCropId] = useState<CropId>('tomatoes');
+  const [customItemName, setCustomItemName] = useState('');
+  const [formWeightKg, setFormWeightKg] = useState('60');
+  const [formPickupTime, setFormPickupTime] = useState('6:00 AM');
+
   const [isRecording, setIsRecording] = useState(false);
   const [isHandsFreeMode, setIsHandsFreeMode] = useState(false);
   const [liveTranscript, setLiveTranscript] = useState('');
@@ -685,6 +717,67 @@ export function PhoneSimulator({
     }
   };
 
+  const categoryItems = Object.values(CROP_CATALOG).filter(
+    (item) => item.category === formCategory
+  );
+
+  const handleCategoryChange = (cat: ProduceCategory) => {
+    setFormCategory(cat);
+    const firstMatch = Object.values(CROP_CATALOG).find(
+      (item) => item.category === cat
+    );
+    if (firstMatch) setFormCropId(firstMatch.id);
+  };
+
+  const handleSellerFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!sellerName.trim() || !storeAddress.trim()) return;
+
+    const weightNum = Math.max(5, Math.min(500, parseInt(formWeightKg, 10) || 60));
+    const chosenCrop = CROP_CATALOG[formCropId] ?? CROP_CATALOG.tomatoes;
+    const displayItem = customItemName.trim() || chosenCrop.names[language];
+    const village =
+      RURAL_VILLAGES.find((v) => v.id === formVillageId) ?? RURAL_VILLAGES[0];
+    const fullAddress = farmOrStoreName.trim()
+      ? `${farmOrStoreName.trim()}, ${storeAddress.trim()}`
+      : storeAddress.trim();
+
+    const profile: SellerProfile = {
+      sellerName: sellerName.trim(),
+      farmOrStoreName: farmOrStoreName.trim() || `${sellerName.trim()}'s Farm`,
+      address: storeAddress.trim(),
+      villageId: formVillageId,
+    };
+
+    onSaveSellerProfile(profile);
+
+    const transcript = `${weightNum} kg ${displayItem} (${formCategory}), ${fullAddress}, ${village.localName[language]}, ready ${formPickupTime}`;
+
+    onSubmitSellerListing(
+      {
+        farmerName: profile.sellerName,
+        storeAddress: fullAddress,
+        category: formCategory,
+        customItemName: customItemName.trim() || undefined,
+        cropId: chosenCrop.id,
+        weightKg: weightNum,
+        villageId: formVillageId,
+        pickupWindow: formPickupTime.trim() || chosenCrop.defaultPickupWindow,
+        rawTranscript: transcript,
+        language,
+      },
+      transcript,
+      profile
+    );
+
+    setCustomItemName('');
+    setShowSellerForm(false);
+  };
+
+  const formInputClass = isDark
+    ? 'w-full rounded-xl border border-emerald-400/25 bg-[#0E1713] px-2.5 py-1.5 text-[11.5px] font-medium text-[#ECFDF5] placeholder:text-emerald-200/45 focus:border-emerald-400 focus:outline-none'
+    : 'w-full rounded-xl border border-[#1B6B46]/20 bg-white px-2.5 py-1.5 text-[11.5px] font-medium text-[#18261F] placeholder:text-[#52635A]/70 focus:border-[#1B6B46] focus:outline-none';
+
   const innerContent = (
     <div
       className={
@@ -731,28 +824,48 @@ export function PhoneSimulator({
               </div>
             </div>
 
-            {/* Auto-Speak Solution Voice Toggle */}
-            <button
-              type="button"
-              onClick={onToggleAutoSpeak}
-              title={
-                autoSpeakSolution
-                  ? 'Auto-speak solution voice: ON'
-                  : 'Auto-speak solution voice: OFF'
-              }
-              className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2 py-1 text-[10px] font-extrabold transition-all ${
-                autoSpeakSolution
-                  ? 'bg-emerald-400/25 text-white ring-1 ring-emerald-300/50'
-                  : 'bg-black/20 text-emerald-100/70 hover:text-white'
-              }`}
-            >
-              {autoSpeakSolution ? (
-                <Volume2 className="h-3.5 w-3.5" />
-              ) : (
-                <VolumeX className="h-3.5 w-3.5" />
-              )}
-              <span>Voice</span>
-            </button>
+            <div className="flex items-center gap-1.5">
+              {/* Add Seller Store/Farm & Produce Button */}
+              <button
+                type="button"
+                onClick={() => setShowSellerForm((p) => !p)}
+                title="Add Seller Name, Farm/Store Address & Produce"
+                className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2 py-1 text-[10px] font-extrabold transition-all ${
+                  showSellerForm
+                    ? 'bg-white text-[#1B6B46]'
+                    : 'bg-black/22 text-white hover:bg-black/32'
+                }`}
+              >
+                {showSellerForm ? (
+                  <X className="h-3 w-3" />
+                ) : (
+                  <Store className="h-3 w-3" />
+                )}
+                <span>{showSellerForm ? 'Close' : '+ Store'}</span>
+              </button>
+
+              {/* Auto-Speak Solution Voice Toggle */}
+              <button
+                type="button"
+                onClick={onToggleAutoSpeak}
+                title={
+                  autoSpeakSolution
+                    ? 'Auto-speak solution voice: ON'
+                    : 'Auto-speak solution voice: OFF'
+                }
+                className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2 py-1 text-[10px] font-extrabold transition-all ${
+                  autoSpeakSolution
+                    ? 'bg-emerald-400/25 text-white ring-1 ring-emerald-300/50'
+                    : 'bg-black/20 text-emerald-100/70 hover:text-white'
+                }`}
+              >
+                {autoSpeakSolution ? (
+                  <Volume2 className="h-3.5 w-3.5" />
+                ) : (
+                  <VolumeX className="h-3.5 w-3.5" />
+                )}
+              </button>
+            </div>
           </div>
         )}
 
@@ -785,22 +898,36 @@ export function PhoneSimulator({
           </div>
 
           {isMobileLayout && (
-            <button
-              type="button"
-              onClick={onToggleAutoSpeak}
-              title="Toggle Auto-Speak Solution Voice"
-              className={`flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors ${
-                autoSpeakSolution
-                  ? 'bg-emerald-400/25 text-white ring-1 ring-emerald-300/45'
-                  : 'bg-black/25 text-emerald-100/70'
-              }`}
-            >
-              {autoSpeakSolution ? (
-                <Volume2 className="h-3.5 w-3.5" />
-              ) : (
-                <VolumeX className="h-3.5 w-3.5" />
-              )}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => setShowSellerForm((p) => !p)}
+                className={`inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-full px-2 text-[10px] font-extrabold ${
+                  showSellerForm
+                    ? 'bg-white text-[#1B6B46]'
+                    : 'bg-black/25 text-white'
+                }`}
+              >
+                <Store className="h-3 w-3" />
+                <span>{showSellerForm ? 'Close' : '+ Store'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onToggleAutoSpeak}
+                title="Toggle Auto-Speak Solution Voice"
+                className={`flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors ${
+                  autoSpeakSolution
+                    ? 'bg-emerald-400/25 text-white ring-1 ring-emerald-300/45'
+                    : 'bg-black/25 text-emerald-100/70'
+                }`}
+              >
+                {autoSpeakSolution ? (
+                  <Volume2 className="h-3.5 w-3.5" />
+                ) : (
+                  <VolumeX className="h-3.5 w-3.5" />
+                )}
+              </button>
+            </>
           )}
         </div>
       </header>
@@ -812,6 +939,216 @@ export function PhoneSimulator({
           isDark ? 'wa-paper-bg-dark' : 'wa-paper-bg'
         }`}
       >
+        {/* Saved Seller Store/Farm Profile Pill */}
+        {sellerProfile && !showSellerForm && (
+          <div
+            className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 text-[11px] ${
+              isDark
+                ? 'border-emerald-400/25 bg-[#15241D] text-emerald-100'
+                : 'border-[#1B6B46]/20 bg-white text-[#18261F]'
+            }`}
+          >
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Store className="h-3.5 w-3.5 shrink-0 text-[#1B6B46] dark:text-emerald-400" />
+              <span className="truncate font-bold">
+                {sellerProfile.farmOrStoreName} ({sellerProfile.sellerName})
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowSellerForm(true)}
+              className="shrink-0 cursor-pointer text-[10px] font-extrabold text-[#1B6B46] dark:text-emerald-300 underline"
+            >
+              Edit / Add
+            </button>
+          </div>
+        )}
+
+        {/* Collapsible Seller Store / Farm & Produce Listing Form */}
+        {showSellerForm && (
+          <form
+            onSubmit={handleSellerFormSubmit}
+            className={`animate-card-pop space-y-2 rounded-2xl border-2 p-3 shadow-md ${
+              isDark
+                ? 'border-emerald-400/40 bg-[#15241D]'
+                : 'border-[#1B6B46]/35 bg-white'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-[13px] font-extrabold">
+                Add Farm / Store & Produce
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowSellerForm(false)}
+                className="cursor-pointer rounded-lg p-0.5 opacity-70 hover:opacity-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="mb-0.5 block text-[10px] font-bold opacity-80">
+                  Seller Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={sellerName}
+                  onChange={(e) => setSellerName(e.target.value)}
+                  placeholder="e.g. Ramesh Jena"
+                  className={formInputClass}
+                />
+              </div>
+              <div>
+                <label className="mb-0.5 block text-[10px] font-bold opacity-80">
+                  Store / Farm Name
+                </label>
+                <input
+                  type="text"
+                  value={farmOrStoreName}
+                  onChange={(e) => setFarmOrStoreName(e.target.value)}
+                  placeholder="e.g. Maa Tarini Farm"
+                  className={formInputClass}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="mb-0.5 block text-[10px] font-bold opacity-80">
+                  Store / Farm Address *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={storeAddress}
+                  onChange={(e) => setStoreAddress(e.target.value)}
+                  placeholder="Near Pipili Chhak, NH-316"
+                  className={formInputClass}
+                />
+              </div>
+              <div>
+                <label className="mb-0.5 block text-[10px] font-bold opacity-80">
+                  Corridor Village
+                </label>
+                <select
+                  value={formVillageId}
+                  onChange={(e) => setFormVillageId(e.target.value)}
+                  className={formInputClass}
+                >
+                  {RURAL_VILLAGES.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.localName[language]} ({v.corridorTag})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Category Selector: Vegetables | Fruits | Grocery */}
+            <div>
+              <label className="mb-1 block text-[10px] font-bold opacity-80">
+                What do you have? *
+              </label>
+              <div className="grid grid-cols-3 gap-1">
+                {(
+                  [
+                    { id: 'vegetable', label: '🥬 Vegetables' },
+                    { id: 'fruit', label: '🥭 Fruits' },
+                    { id: 'grocery', label: '🛒 Grocery' },
+                  ] as const
+                ).map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => handleCategoryChange(cat.id)}
+                    className={`cursor-pointer rounded-xl py-1.5 text-[10.5px] font-extrabold transition-all ${
+                      formCategory === cat.id
+                        ? 'bg-[#1B6B46] text-white shadow-xs'
+                        : isDark
+                        ? 'bg-white/8 text-emerald-100 hover:bg-white/15'
+                        : 'bg-[#FAF8F4] text-[#18261F] border border-[#1B6B46]/15'
+                    }`}
+                  >
+                    {cat.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="mb-0.5 block text-[10px] font-bold opacity-80">
+                  Select Item
+                </label>
+                <select
+                  value={formCropId}
+                  onChange={(e) => setFormCropId(e.target.value as CropId)}
+                  className={formInputClass}
+                >
+                  {categoryItems.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.emoji} {item.names[language]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-0.5 block text-[10px] font-bold opacity-80">
+                  Custom Item (optional)
+                </label>
+                <input
+                  type="text"
+                  value={customItemName}
+                  onChange={(e) => setCustomItemName(e.target.value)}
+                  placeholder="e.g. Coriander / Dal"
+                  className={formInputClass}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="mb-0.5 block text-[10px] font-bold opacity-80">
+                  Weight (kg) *
+                </label>
+                <input
+                  type="number"
+                  min={5}
+                  max={500}
+                  required
+                  value={formWeightKg}
+                  onChange={(e) => setFormWeightKg(e.target.value)}
+                  className={`${formInputClass} font-mono-num`}
+                />
+              </div>
+              <div>
+                <label className="mb-0.5 block text-[10px] font-bold opacity-80">
+                  Ready Time
+                </label>
+                <input
+                  type="text"
+                  value={formPickupTime}
+                  onChange={(e) => setFormPickupTime(e.target.value)}
+                  placeholder="6:00 AM"
+                  className={formInputClass}
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#1B6B46] py-2 text-[12px] font-extrabold text-[#FAF8F4] shadow-xs transition-colors hover:bg-[#145335]"
+            >
+              <Check className="h-4 w-4" />
+              <span>Save Store & Match Returning Truck</span>
+            </button>
+          </form>
+        )}
+
         {/* Compact Welcome Assistant Bubble */}
         <div
           className={`max-w-[92%] rounded-2xl rounded-tl-sm border px-3 py-2 shadow-xs ${
@@ -972,7 +1309,7 @@ export function PhoneSimulator({
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="font-display text-[13.5px] font-extrabold leading-tight">
-                          {crop.names[language]}
+                          {load.customItemName ?? crop.names[language]}
                         </span>
                         <span
                           className={`font-mono-num rounded-md px-1.5 py-0.5 text-[11px] font-bold ${
@@ -983,6 +1320,15 @@ export function PhoneSimulator({
                         >
                           {load.weightKg} kg
                         </span>
+                        <span
+                          className={`rounded-md px-1.5 py-0.5 text-[9.5px] font-bold uppercase ${
+                            isDark
+                              ? 'bg-white/10 text-emerald-200'
+                              : 'bg-[#1B6B46]/10 text-[#1B6B46]'
+                          }`}
+                        >
+                          {load.category}
+                        </span>
                       </div>
                       <div
                         className={`mt-0.5 truncate text-[11px] font-semibold ${
@@ -991,6 +1337,15 @@ export function PhoneSimulator({
                       >
                         {village.localName[language]} → {truck.destinationName}
                       </div>
+                      {load.storeAddress && (
+                        <div
+                          className={`mt-0.5 truncate text-[10px] font-semibold ${
+                            isDark ? 'text-amber-300/90' : 'text-[#B45309]'
+                          }`}
+                        >
+                          🏡 {load.farmerName} · {load.storeAddress}
+                        </div>
+                      )}
                     </div>
                   </div>
 
