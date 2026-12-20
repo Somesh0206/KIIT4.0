@@ -930,36 +930,14 @@ export function PhoneSimulator({
                 )}
                 <span>{showSellerForm ? 'Close' : '+ Add Details'}</span>
               </button>
-
-              {/* Auto-Speak Solution Voice Toggle */}
-              <button
-                type="button"
-                onClick={onToggleAutoSpeak}
-                title={
-                  autoSpeakSolution
-                    ? 'Auto-speak solution voice: ON'
-                    : 'Auto-speak solution voice: OFF'
-                }
-                className={`inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl transition-all ${
-                  autoSpeakSolution
-                    ? 'bg-emerald-400/25 text-white ring-1 ring-emerald-300/50'
-                    : 'bg-black/20 text-emerald-100/70 hover:text-white'
-                }`}
-              >
-                {autoSpeakSolution ? (
-                  <Volume2 className="h-4 w-4" />
-                ) : (
-                  <VolumeX className="h-4 w-4" />
-                )}
-              </button>
             </div>
           </div>
         )}
 
-        {/* Multilingual Toggle Pills: English / Hindi / Odia */}
+        {/* Multilingual Toggle Pills + Cleanly Fitted Voice Toggle */}
         <div className="flex items-center gap-1.5">
           <div
-            className="flex flex-1 items-center gap-1 rounded-full bg-black/22 p-0.5"
+            className="flex flex-1 min-w-0 items-center gap-1 rounded-full bg-black/22 p-0.5"
             role="tablist"
             aria-label="Select Language"
           >
@@ -985,37 +963,46 @@ export function PhoneSimulator({
           </div>
 
           {isMobileLayout && (
-            <>
-              <button
-                type="button"
-                onClick={() => setShowSellerForm((p) => !p)}
-                className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl px-3 text-[11.5px] font-extrabold shadow-xs ${
-                  showSellerForm
-                    ? 'bg-amber-400 text-[#18261F]'
-                    : 'bg-[#FAF8F4] text-[#1B6B46]'
-                }`}
-              >
-                <Store className="h-3.5 w-3.5" />
-                <span>{showSellerForm ? 'Close' : '+ Add Details'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={onToggleAutoSpeak}
-                title="Toggle Auto-Speak Solution Voice"
-                className={`flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl transition-colors ${
-                  autoSpeakSolution
-                    ? 'bg-emerald-400/25 text-white ring-1 ring-emerald-300/45'
-                    : 'bg-black/25 text-emerald-100/70'
-                }`}
-              >
-                {autoSpeakSolution ? (
-                  <Volume2 className="h-4 w-4" />
-                ) : (
-                  <VolumeX className="h-4 w-4" />
-                )}
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={() => setShowSellerForm((p) => !p)}
+              className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl px-2.5 text-[11px] font-extrabold shadow-xs ${
+                showSellerForm
+                  ? 'bg-amber-400 text-[#18261F]'
+                  : 'bg-[#FAF8F4] text-[#1B6B46]'
+              }`}
+            >
+              <Store className="h-3.5 w-3.5" />
+              <span>{showSellerForm ? 'Close' : '+ Details'}</span>
+            </button>
           )}
+
+          {/* Auto-Speak Solution Voice Toggle — fits cleanly with zero clipping */}
+          <button
+            type="button"
+            onClick={onToggleAutoSpeak}
+            title={
+              autoSpeakSolution
+                ? 'Auto-speak solution voice: ON'
+                : 'Auto-speak solution voice: OFF'
+            }
+            aria-label={
+              autoSpeakSolution
+                ? 'Mute auto-speak solution voice'
+                : 'Enable auto-speak solution voice'
+            }
+            className={`flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors ${
+              autoSpeakSolution
+                ? 'bg-emerald-400/25 text-white ring-1 ring-emerald-300/50'
+                : 'bg-black/25 text-emerald-100/70 hover:text-white'
+            }`}
+          >
+            {autoSpeakSolution ? (
+              <Volume2 className="h-4 w-4" />
+            ) : (
+              <VolumeX className="h-4 w-4" />
+            )}
+          </button>
         </div>
       </header>
 
