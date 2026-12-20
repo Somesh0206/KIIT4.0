@@ -1,8 +1,8 @@
+#define _CRT_SECURE_NO_WARNINGS
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <math.h>
-#include <stdbool.h>
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -88,6 +88,18 @@ static const CropMeta CROP_CATALOG[] = {
 };
 
 static const int CROP_COUNT = (int)(sizeof(CROP_CATALOG) / sizeof(CROP_CATALOG[0]));
+
+static Coordinates make_coord(double lat, double lng) {
+    Coordinates c;
+    c.lat = lat;
+    c.lng = lng;
+    return c;
+}
+
+static void copy_str(char *dst, size_t dstSize, const char *src) {
+    if (dstSize == 0) return;
+    snprintf(dst, dstSize, "%s", src ? src : "");
+}
 
 static double to_rad(double deg) {
     return deg * M_PI / 180.0;
@@ -199,7 +211,7 @@ static void recalculate_truck_split_fares(BackhaulTruck *truck) {
 
     for (int i = 0; i < n; i++) {
         PooledLoad *ld = &truck->pooledLoads[i];
-        double ratio = totalShareWeight > 0.0 ? (shareWeights[i] / totalShareWeight) : (1.0 / n);
+        double ratio = totalShareWeight > 0.0 ? (shareWeights[i] / totalShareWeight) : (1.0 / (double)n);
         int cap = (int)llround(ld->soloAutoFare * 0.72);
         int fare = (int)llround(totalPoolCost * ratio);
         if (fare > cap) fare = cap;
@@ -220,55 +232,55 @@ static void recalculate_truck_split_fares(BackhaulTruck *truck) {
 }
 
 static void init_trucks(BackhaulTruck trucks[NUM_TRUCKS]) {
-    Coordinates bbsr = {20.2585, 85.7925};
-    Coordinates khordha = {20.1835, 85.6215};
+    Coordinates bbsr = make_coord(20.2585, 85.7925);
+    Coordinates khordha = make_coord(20.1835, 85.6215);
 
     memset(trucks, 0, sizeof(BackhaulTruck) * NUM_TRUCKS);
 
     /* Truck 1 */
-    strcpy(trucks[0].id, "truck-1");
-    strcpy(trucks[0].plateNumber, "OD-02-BH-4821");
-    strcpy(trucks[0].name, "Kalia Tata Ace");
-    strcpy(trucks[0].driverName, "Bikram Sahoo");
-    strcpy(trucks[0].destinationHubId, "hub-bbsr-mandi");
-    strcpy(trucks[0].destinationName, "BBSR Mandi");
+    copy_str(trucks[0].id, sizeof(trucks[0].id), "truck-1");
+    copy_str(trucks[0].plateNumber, sizeof(trucks[0].plateNumber), "OD-02-BH-4821");
+    copy_str(trucks[0].name, sizeof(trucks[0].name), "Kalia Tata Ace");
+    copy_str(trucks[0].driverName, sizeof(trucks[0].driverName), "Bikram Sahoo");
+    copy_str(trucks[0].destinationHubId, sizeof(trucks[0].destinationHubId), "hub-bbsr-mandi");
+    copy_str(trucks[0].destinationName, sizeof(trucks[0].destinationName), "BBSR Mandi");
     trucks[0].destinationCoords = bbsr;
     trucks[0].maxCapacityKg = 500;
-    trucks[0].activeRoute[0] = (Coordinates){20.0485, 85.7920};
-    trucks[0].activeRoute[1] = (Coordinates){20.1160, 85.8220};
-    trucks[0].activeRoute[2] = (Coordinates){20.1890, 85.8140};
+    trucks[0].activeRoute[0] = make_coord(20.0485, 85.7920);
+    trucks[0].activeRoute[1] = make_coord(20.1160, 85.8220);
+    trucks[0].activeRoute[2] = make_coord(20.1890, 85.8140);
     trucks[0].activeRoute[3] = bbsr;
     trucks[0].routeCount = 4;
     trucks[0].baseEmptyKm = route_distance_km(trucks[0].activeRoute, 4);
 
     /* Truck 2 */
-    strcpy(trucks[1].id, "truck-2");
-    strcpy(trucks[1].plateNumber, "OD-02-KH-7194");
-    strcpy(trucks[1].name, "Bapi Bolero Pik-Up");
-    strcpy(trucks[1].driverName, "Ramesh Swain");
-    strcpy(trucks[1].destinationHubId, "hub-bbsr-mandi");
-    strcpy(trucks[1].destinationName, "BBSR Mandi");
+    copy_str(trucks[1].id, sizeof(trucks[1].id), "truck-2");
+    copy_str(trucks[1].plateNumber, sizeof(trucks[1].plateNumber), "OD-02-KH-7194");
+    copy_str(trucks[1].name, sizeof(trucks[1].name), "Bapi Bolero Pik-Up");
+    copy_str(trucks[1].driverName, sizeof(trucks[1].driverName), "Ramesh Swain");
+    copy_str(trucks[1].destinationHubId, sizeof(trucks[1].destinationHubId), "hub-bbsr-mandi");
+    copy_str(trucks[1].destinationName, sizeof(trucks[1].destinationName), "BBSR Mandi");
     trucks[1].destinationCoords = bbsr;
     trucks[1].maxCapacityKg = 650;
     trucks[1].activeRoute[0] = khordha;
-    trucks[1].activeRoute[1] = (Coordinates){20.1720, 85.7020};
-    trucks[1].activeRoute[2] = (Coordinates){20.2280, 85.7340};
+    trucks[1].activeRoute[1] = make_coord(20.1720, 85.7020);
+    trucks[1].activeRoute[2] = make_coord(20.2280, 85.7340);
     trucks[1].activeRoute[3] = bbsr;
     trucks[1].routeCount = 4;
     trucks[1].baseEmptyKm = route_distance_km(trucks[1].activeRoute, 4);
 
     /* Truck 3 */
-    strcpy(trucks[2].id, "truck-3");
-    strcpy(trucks[2].plateNumber, "OD-02-PL-3309");
-    strcpy(trucks[2].name, "Surya Dost+ Cold Link");
-    strcpy(trucks[2].driverName, "Prakash Mohanty");
-    strcpy(trucks[2].destinationHubId, "hub-khordha-cold");
-    strcpy(trucks[2].destinationName, "Khordha Cold Hub");
+    copy_str(trucks[2].id, sizeof(trucks[2].id), "truck-3");
+    copy_str(trucks[2].plateNumber, sizeof(trucks[2].plateNumber), "OD-02-PL-3309");
+    copy_str(trucks[2].name, sizeof(trucks[2].name), "Surya Dost+ Cold Link");
+    copy_str(trucks[2].driverName, sizeof(trucks[2].driverName), "Prakash Mohanty");
+    copy_str(trucks[2].destinationHubId, sizeof(trucks[2].destinationHubId), "hub-khordha-cold");
+    copy_str(trucks[2].destinationName, sizeof(trucks[2].destinationName), "Khordha Cold Hub");
     trucks[2].destinationCoords = khordha;
     trucks[2].maxCapacityKg = 600;
     trucks[2].activeRoute[0] = bbsr;
-    trucks[2].activeRoute[1] = (Coordinates){20.2380, 85.7140};
-    trucks[2].activeRoute[2] = (Coordinates){20.1940, 85.6620};
+    trucks[2].activeRoute[1] = make_coord(20.2380, 85.7140);
+    trucks[2].activeRoute[2] = make_coord(20.1940, 85.6620);
     trucks[2].activeRoute[3] = khordha;
     trucks[2].routeCount = 4;
     trucks[2].baseEmptyKm = route_distance_km(trucks[2].activeRoute, 4);
@@ -328,10 +340,10 @@ static int match_load_to_backhaul(
     PooledLoad *ld = &t->pooledLoads[t->loadCount++];
     memset(ld, 0, sizeof(PooledLoad));
     snprintf(ld->id, sizeof(ld->id), "load-%d", ++load_seq);
-    strncpy(ld->cropId, crop->id, sizeof(ld->cropId) - 1);
+    copy_str(ld->cropId, sizeof(ld->cropId), crop->id);
     ld->weightKg = weightKg;
-    strncpy(ld->villageId, village->id, sizeof(ld->villageId) - 1);
-    strncpy(ld->pickupWindow, pickupWindow ? pickupWindow : crop->defaultPickupWindow, sizeof(ld->pickupWindow) - 1);
+    copy_str(ld->villageId, sizeof(ld->villageId), village->id);
+    copy_str(ld->pickupWindow, sizeof(ld->pickupWindow), pickupWindow ? pickupWindow : crop->defaultPickupWindow);
     ld->marginalDetourKm = bestDetour;
     ld->soloAutoFare = calculate_solo_auto_fare(village->coords, t->destinationCoords, weightKg);
 
@@ -346,6 +358,10 @@ int main(void) {
     init_trucks(trucks);
 
     int t1 = match_load_to_backhaul(trucks, "tomatoes", 60, "vil-pipili", "6:00 AM");
+    if (t1 < 0) {
+        fprintf(stderr, "FAIL: Load 1 did not match!\n");
+        return 1;
+    }
     int farmer1InitialFare = trucks[t1].pooledLoads[0].splitFare;
     printf("[Load 1] 60 kg Tomatoes (Pipili) -> %s (%s)\n", trucks[t1].name, trucks[t1].plateNumber);
     printf("   Detour: +%.1f km | Fill: %d%% | Split Fare: Rs.%d vs Solo Rs.%d (%d%% saved)\n\n",
@@ -354,6 +370,10 @@ int main(void) {
            trucks[t1].pooledLoads[0].savingsPercent);
 
     int t2 = match_load_to_backhaul(trucks, "brinjal", 120, "vil-delang", "6:20 AM");
+    if (t2 < 0) {
+        fprintf(stderr, "FAIL: Load 2 did not match!\n");
+        return 1;
+    }
     int farmer1AfterPool = trucks[t1].pooledLoads[0].splitFare;
     PooledLoad *ld2 = &trucks[t2].pooledLoads[trucks[t2].loadCount - 1];
     printf("[Load 2] 120 kg Brinjal (Delang) -> %s (%s)\n", trucks[t2].name, trucks[t2].plateNumber);
@@ -364,6 +384,10 @@ int main(void) {
            farmer1InitialFare, farmer1AfterPool, farmer1InitialFare - farmer1AfterPool);
 
     int t3 = match_load_to_backhaul(trucks, "onion", 50, "vil-jatni", "6:50 AM");
+    if (t3 < 0) {
+        fprintf(stderr, "FAIL: Load 3 did not match!\n");
+        return 1;
+    }
     printf("[Load 3] 50 kg Onions (Jatni) -> %s (%s)\n", trucks[t3].name, trucks[t3].plateNumber);
 
     if (farmer1AfterPool >= farmer1InitialFare) {
