@@ -31,9 +31,9 @@ export function RoleSelectScreen({
 }: RoleSelectScreenProps) {
   return (
     <div
-      className={`relative flex min-h-[100dvh] w-screen flex-col items-center justify-center overflow-y-auto px-4 py-8 transition-colors ${
-        isDark ? 'bg-[#0A110E] text-[#ECFDF5]' : 'bg-[#FAF8F4] text-[#18261F]'
-      }`}
+      className={`${
+        isDark ? 'dark-theme bg-[#0A110E] text-[#ECFDF5]' : 'bg-[#FAF8F4] text-[#18261F]'
+      } page-scroller relative h-[100dvh] w-screen overflow-y-scroll overflow-x-hidden transition-colors`}
     >
       {/* Subtle Sunlit / Night Radial Backdrop */}
       <div
@@ -45,8 +45,8 @@ export function RoleSelectScreen({
         }}
       />
 
-      {/* Top-Right Controls: Admin Login (or Admin DB when logged in) + Dark Mode */}
-      <div className="fixed top-4 right-4 z-20 flex items-center gap-2">
+      {/* Sticky Safe-Area Top Controls: Admin Login + Dark Mode */}
+      <div className="sticky top-0 z-20 flex w-full items-center justify-end gap-2 px-4 safe-top pb-2 backdrop-blur-xs">
         {isAdmin ? (
           <button
             type="button"
@@ -94,8 +94,8 @@ export function RoleSelectScreen({
         </button>
       </div>
 
-      {/* Main Centered Gate Content */}
-      <div className="relative z-10 w-full max-w-[780px] animate-card-pop">
+      {/* Main Scrollable Centered Gate Content */}
+      <div className="relative z-10 mx-auto flex min-h-[calc(100dvh-64px)] w-full max-w-[780px] flex-col justify-center px-4 pt-2 pb-12 safe-bottom animate-card-pop">
         {/* Brand Header */}
         <div className="mb-7 text-center">
           <div className="mx-auto mb-3 inline-flex items-center gap-2 rounded-full border border-[#1B6B46]/20 bg-[#1B6B46]/10 px-3.5 py-1 text-[11px] font-extrabold uppercase tracking-wider text-[#1B6B46] dark:text-emerald-300">

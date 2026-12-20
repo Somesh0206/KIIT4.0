@@ -535,12 +535,17 @@ export function PhoneSimulator({
 
           if (typeof MediaRecorder !== 'undefined') {
             try {
+              // Cross-OS MIME selection: WebM Opus (Windows/Linux/Android Chrome & Edge) + MP4 AAC (iOS & macOS Safari)
               const mimeType = MediaRecorder.isTypeSupported(
                 'audio/webm;codecs=opus'
               )
                 ? 'audio/webm;codecs=opus'
                 : MediaRecorder.isTypeSupported('audio/webm')
                 ? 'audio/webm'
+                : MediaRecorder.isTypeSupported('audio/mp4')
+                ? 'audio/mp4'
+                : MediaRecorder.isTypeSupported('audio/ogg;codecs=opus')
+                ? 'audio/ogg;codecs=opus'
                 : '';
 
               const recorder = mimeType

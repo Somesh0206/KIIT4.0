@@ -696,7 +696,7 @@ export function App() {
         >
           {/* Slim Mobile Header */}
           <div
-            className={`flex shrink-0 items-center justify-between gap-1.5 px-2.5 py-2 text-[#FAF8F4] ${
+            className={`flex shrink-0 items-center justify-between gap-1.5 px-2.5 pb-2 safe-top text-[#FAF8F4] ${
               role === 'driver'
                 ? isDark
                   ? 'bg-[#632A0B]'
@@ -843,7 +843,7 @@ export function App() {
 
           {/* Bottom Mobile Navigation Bar */}
           <nav
-            className={`grid shrink-0 grid-cols-2 border-t px-2 py-1.5 ${
+            className={`grid shrink-0 grid-cols-2 border-t px-2 pt-1.5 safe-bottom ${
               isDark
                 ? 'border-emerald-400/15 bg-[#121E18]'
                 : 'border-[#1B6B46]/15 bg-[#FAF8F4]'

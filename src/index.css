@@ -23,7 +23,28 @@
     overflow: hidden;
     background-color: var(--bg-cream);
     color: var(--ink-primary);
-    font-family: 'DM Sans', 'Noto Sans Devanagari', 'Noto Sans Oriya', system-ui, sans-serif;
+    font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+      Ubuntu, Cantarell, 'Noto Sans Devanagari', 'Noto Sans Oriya', sans-serif;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+  }
+}
+
+/* Safe-area helpers for iOS Dynamic Island / Home Indicator & Android gesture nav */
+.safe-top {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+}
+
+.safe-bottom {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+/* Prevent iOS Safari auto-zoom on form fields on small touch screens */
+@media (max-width: 640px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
   }
 }
 
@@ -36,31 +57,44 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Modern Scrollbar Styling (Baseline standard + WebKit fallback) */
-.chat-scroller {
-  --scrollbar-thumb: rgba(27, 107, 70, 0.34);
-  --scrollbar-track: rgba(27, 107, 70, 0.06);
+/* Modern Scrollbar Styling (Baseline standard + WebKit fallback for macOS/iOS/Windows/Linux/Android) */
+.chat-scroller,
+.page-scroller {
+  --scrollbar-thumb: rgba(27, 107, 70, 0.42);
+  --scrollbar-track: rgba(27, 107, 70, 0.08);
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
 }
 
-.dark-theme .chat-scroller {
-  --scrollbar-thumb: rgba(52, 211, 153, 0.35);
-  --scrollbar-track: rgba(255, 255, 255, 0.04);
+.page-scroller {
+  scrollbar-gutter: stable;
+}
+
+.dark-theme .chat-scroller,
+.dark-theme .page-scroller {
+  --scrollbar-thumb: rgba(52, 211, 153, 0.45);
+  --scrollbar-track: rgba(255, 255, 255, 0.06);
 }
 
 @supports not (scrollbar-color: auto) {
-  .chat-scroller {
+  .chat-scroller,
+  .page-scroller {
     scrollbar-width: auto;
   }
-  .chat-scroller::-webkit-scrollbar {
-    width: 6px;
+  .chat-scroller::-webkit-scrollbar,
+  .page-scroller::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
   }
-  .chat-scroller::-webkit-scrollbar-thumb {
+  .chat-scroller::-webkit-scrollbar-thumb,
+  .page-scroller::-webkit-scrollbar-thumb {
     background: var(--scrollbar-thumb);
     border-radius: 999px;
   }
-  .chat-scroller::-webkit-scrollbar-track {
+  .chat-scroller::-webkit-scrollbar-track,
+  .page-scroller::-webkit-scrollbar-track {
     background: var(--scrollbar-track);
   }
 }
