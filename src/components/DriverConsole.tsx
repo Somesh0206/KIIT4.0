@@ -182,21 +182,21 @@ export function DriverConsole({
             <button
               type="button"
               onClick={() => setShowAddForm((prev) => !prev)}
-              className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-extrabold transition-all ${
+              className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-[12px] font-extrabold shadow-sm transition-all active:scale-95 ${
                 showAddForm
-                  ? 'bg-white text-[#B45309]'
-                  : 'bg-black/22 text-white hover:bg-black/32'
+                  ? 'bg-[#18261F] text-white'
+                  : 'bg-[#FAF8F4] text-[#B45309] hover:bg-white'
               }`}
             >
               {showAddForm ? (
                 <>
-                  <X className="h-3 w-3" />
+                  <X className="h-3.5 w-3.5" />
                   <span>Close</span>
                 </>
               ) : (
                 <>
-                  <UserPlus className="h-3 w-3" />
-                  <span>Add Details</span>
+                  <UserPlus className="h-4 w-4" />
+                  <span>+ Add Details</span>
                 </>
               )}
             </button>
@@ -235,14 +235,14 @@ export function DriverConsole({
             <button
               type="button"
               onClick={() => setShowAddForm((prev) => !prev)}
-              className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-extrabold ${
+              className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl px-3 text-[11.5px] font-extrabold shadow-xs ${
                 showAddForm
-                  ? 'bg-white text-[#B45309]'
-                  : 'bg-black/25 text-white'
+                  ? 'bg-[#18261F] text-white'
+                  : 'bg-[#FAF8F4] text-[#B45309]'
               }`}
             >
-              <UserPlus className="h-3 w-3" />
-              <span>{showAddForm ? 'Close' : 'Add Driver'}</span>
+              <UserPlus className="h-3.5 w-3.5" />
+              <span>{showAddForm ? 'Close' : '+ Add Details'}</span>
             </button>
           )}
         </div>
@@ -679,13 +679,13 @@ export function DriverConsole({
         <button
           type="button"
           onClick={() => setShowAddForm((prev) => !prev)}
-          className={`flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border py-2 text-[12px] font-extrabold transition-all active:scale-[0.985] ${
+          className={`flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border-2 py-3 text-[13.5px] font-extrabold shadow-sm transition-all active:scale-[0.985] ${
             isDark
-              ? 'border-amber-400/35 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
-              : 'border-[#D97706]/35 bg-amber-50 text-[#B45309] hover:bg-amber-100'
+              ? 'border-amber-400/50 bg-[#D97706] text-white hover:bg-[#B45309]'
+              : 'border-[#D97706] bg-[#D97706] text-white hover:bg-[#B45309]'
           }`}
         >
-          <UserPlus className="h-4 w-4" />
+          <UserPlus className="h-4.5 w-4.5" />
           <span>
             {showAddForm
               ? 'Hide Driver Details Form'

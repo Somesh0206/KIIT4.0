@@ -30,6 +30,7 @@ import { VOICE_PRESETS, type VoicePreset } from './data/translations';
 import {
   PhoneSimulator,
   type ChatTurn,
+  type SellerListingBatchItem,
   type VoiceSubmissionMeta,
 } from './components/PhoneSimulator';
 import { DriverConsole } from './components/DriverConsole';
@@ -440,9 +441,11 @@ export function App() {
   );
 
   const handleSubmitSellerListing = useCallback(
-    (input: FarmerLoadInput, transcript: string, profile: SellerProfile) => {
+    (items: SellerListingBatchItem[], profile: SellerProfile) => {
       setSellerProfile(profile);
-      dispatchLoad(input, transcript, { isVoiceNote: false });
+      items.forEach((item) => {
+        dispatchLoad(item.input, item.transcript, { isVoiceNote: false });
+      });
     },
     [dispatchLoad]
   );
