@@ -1,0 +1,14 @@
+# Ensure GitHub Linguist accurately detects all source languages used in BackhaulPool
+*.ts linguist-detectable=true
+*.tsx linguist-detectable=true
+*.py linguist-detectable=true
+*.java linguist-detectable=true
+*.cpp linguist-detectable=true
+*.c linguist-detectable=true
+*.css linguist-detectable=true
+*.html linguist-detectable=true
+
+# Exclude auto-generated lock and build cache files from language stats
+package-lock.json linguist-generated=true
+tsconfig.tsbuildinfo linguist-generated=true
+.vscode/* linguist-vendored=true
