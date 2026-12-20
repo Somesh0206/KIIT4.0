@@ -47,9 +47,12 @@ import {
 
 export interface ChatTurn {
   id: string;
-  loadId: string;
-  truckId: string;
+  loadId?: string;
+  truckId?: string;
   transcript: string;
+  aiReply?: string;
+  aiProvider?: 'gemini' | 'backhaul-ai-engine';
+  suggestedFollowUps?: string[];
   isVoiceNote: boolean;
   fromRealMic?: boolean;
   audioUrl?: string;
@@ -87,6 +90,7 @@ interface PhoneSimulatorProps {
   onViewMapForTruck?: (truckId: string) => void;
   autoSpeakSolution: boolean;
   onToggleAutoSpeak: () => void;
+  isAiThinking?: boolean;
 }
 
 const LANGUAGES: { code: LanguageCode; label: string }[] = [
@@ -112,6 +116,7 @@ export function PhoneSimulator({
   onViewMapForTruck,
   autoSpeakSolution,
   onToggleAutoSpeak,
+  isAiThinking = false,
 }: PhoneSimulatorProps) {
   const [inputText, setInputText] = useState('');
   const [showSellerForm, setShowSellerForm] = useState(false);
@@ -171,26 +176,30 @@ export function PhoneSimulator({
     }
   }, [chatTurns.length]);
 
-  // Auto-speak the solution voice when a brand-new receipt arrives (if enabled)
+  // Auto-speak the solution / AI reply when a brand-new turn arrives (if enabled)
   useEffect(() => {
     if (!autoSpeakSolution || chatTurns.length === 0) return;
     const latestTurn = chatTurns[chatTurns.length - 1];
     if (lastAutoSpokenTurnRef.current === latestTurn.id) return;
     lastAutoSpokenTurnRef.current = latestTurn.id;
 
-    const truck = trucks.find((tr) => tr.id === latestTurn.truckId);
-    const load = truck?.pooledLoads.find((l) => l.id === latestTurn.loadId);
-    if (!truck || !load) return;
+    let script = latestTurn.aiReply ?? '';
+    if (latestTurn.loadId && latestTurn.truckId) {
+      const truck = trucks.find((tr) => tr.id === latestTurn.truckId);
+      const load = truck?.pooledLoads.find((l) => l.id === latestTurn.loadId);
+      if (truck && load) {
+        const village =
+          RURAL_VILLAGES.find((v) => v.id === load.villageId) ?? RURAL_VILLAGES[0];
+        script = buildSolutionVoiceScript(
+          load,
+          truck,
+          village.localName[language],
+          language
+        );
+      }
+    }
 
-    const village =
-      RURAL_VILLAGES.find((v) => v.id === load.villageId) ?? RURAL_VILLAGES[0];
-    const script = buildSolutionVoiceScript(
-      load,
-      truck,
-      village.localName[language],
-      language
-    );
-
+    if (!script) return;
     const key = `solution-${latestTurn.id}`;
     stopAnyPlayback();
     speakText(script, language, {
@@ -255,12 +264,27 @@ export function PhoneSimulator({
   };
 
   const findLoadAndTruck = (
-    loadId: string,
-    truckId: string
+    loadId?: string,
+    truckId?: string
   ): { load?: PooledLoad; truck?: BackhaulTruck } => {
+    if (!loadId || !truckId) return {};
     const truck = trucks.find((tr) => tr.id === truckId);
     const load = truck?.pooledLoads.find((l) => l.id === loadId);
     return { load, truck };
+  };
+
+  const playAiAnswerVoice = (turn: ChatTurn) => {
+    if (!turn.aiReply) return;
+    const key = `ai-${turn.id}`;
+    if (playingKey === key) {
+      stopAnyPlayback();
+      return;
+    }
+    stopAnyPlayback();
+    speakText(turn.aiReply, language, {
+      onStart: () => setPlayingKey(key),
+      onEnd: () => setPlayingKey((prev) => (prev === key ? null : prev)),
+    });
   };
 
   const handleFormSubmit = (e: React.FormEvent) => {
@@ -1169,18 +1193,19 @@ export function PhoneSimulator({
           </p>
         </div>
 
-        {/* Dynamic Farmer Voice Notes + Instant Visual Receipt Cards */}
+        {/* Dynamic Farmer Voice Notes + AI Answers + Visual Receipt Cards */}
         {chatTurns.map((turn) => {
           const { load, truck } = findLoadAndTruck(turn.loadId, turn.truckId);
-          if (!load || !truck) return null;
-
-          const crop = CROP_CATALOG[load.cropId];
-          const village =
-            RURAL_VILLAGES.find((v) => v.id === load.villageId) ?? RURAL_VILLAGES[0];
-          const isSelected = selectedTruckId === truck.id;
-          const hasPoolDrop = load.fareDropFromInitial > 0;
+          const crop = load ? CROP_CATALOG[load.cropId] : null;
+          const village = load
+            ? RURAL_VILLAGES.find((v) => v.id === load.villageId) ??
+              RURAL_VILLAGES[0]
+            : null;
+          const isSelected = Boolean(truck && selectedTruckId === truck.id);
+          const hasPoolDrop = Boolean(load && load.fareDropFromInitial > 0);
           const isPlayingUser = playingKey === `user-${turn.id}`;
           const isPlayingSolution = playingKey === `solution-${turn.id}`;
+          const isPlayingAi = playingKey === `ai-${turn.id}`;
 
           return (
             <div key={turn.id} className="space-y-2 animate-card-pop">
@@ -1276,7 +1301,79 @@ export function PhoneSimulator({
                 </div>
               </div>
 
+              {/* AI Assistant Solution Bubble (Answers Queries + Explanations) */}
+              {turn.aiReply && (
+                <div
+                  className={`max-w-[94%] rounded-2xl rounded-tl-sm border px-3 py-2 shadow-xs ${
+                    isDark
+                      ? 'border-emerald-400/22 bg-[#14251D] text-[#ECFDF5]'
+                      : 'border-[#1B6B46]/18 bg-white text-[#18261F]'
+                  }`}
+                >
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-[#1B6B46] dark:text-emerald-300">
+                      <Sparkles className="h-3 w-3 text-[#D97706]" />
+                      <span>
+                        {turn.aiProvider === 'gemini'
+                          ? 'BackhaulPool Gemini AI'
+                          : 'BackhaulPool AI'}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => playAiAnswerVoice(turn)}
+                      className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                        isPlayingAi
+                          ? 'bg-[#D97706] text-white'
+                          : isDark
+                          ? 'bg-emerald-400/15 text-emerald-300'
+                          : 'bg-[#1B6B46]/10 text-[#1B6B46]'
+                      }`}
+                    >
+                      {isPlayingAi ? (
+                        <>
+                          <Square className="h-2.5 w-2.5 fill-current" />
+                          <span>{t.stopAudio}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Volume2 className="h-2.5 w-2.5" />
+                          <span>{t.hearSolution}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  <p className="text-[12px] font-medium leading-relaxed">
+                    {turn.aiReply}
+                  </p>
+
+                  {turn.suggestedFollowUps &&
+                    turn.suggestedFollowUps.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1">
+                        {turn.suggestedFollowUps.map((chip, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() =>
+                              onSubmitText(chip, { isVoiceNote: false })
+                            }
+                            className={`cursor-pointer rounded-lg border px-2 py-1 text-[10px] font-bold transition-colors ${
+                              isDark
+                                ? 'border-emerald-400/25 bg-white/6 text-emerald-200 hover:bg-emerald-500/20'
+                                : 'border-[#1B6B46]/20 bg-[#FAF8F4] text-[#1B6B46] hover:bg-[#1B6B46]/10'
+                            }`}
+                          >
+                            {chip}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                </div>
+              )}
+
               {/* Scannable Visual Receipt Card + Hear Solution Voice Button */}
+              {load && truck && crop && village && (
               <div
                 onClick={() => handleCardClick(truck.id)}
                 role="button"
@@ -1524,9 +1621,23 @@ export function PhoneSimulator({
                   )}
                 </div>
               </div>
+              )}
             </div>
           );
         })}
+
+        {/* AI Thinking Indicator */}
+        {isAiThinking && (
+          <div
+            className={`max-w-[80%] animate-pulse rounded-2xl rounded-tl-sm border px-3 py-2 text-[11.5px] font-bold ${
+              isDark
+                ? 'border-emerald-400/20 bg-[#14251D] text-emerald-300'
+                : 'border-[#1B6B46]/15 bg-white text-[#1B6B46]'
+            }`}
+          >
+            ✨ BackhaulPool AI solving your query…
+          </div>
+        )}
       </div>
 
       {/* Sticky Bottom Controls: 3 Quick-Voice Presets + Real Mic Hold/Tap-to-Speak + Text Input */}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Database,
   Map as MapIcon,
   MessageSquare,
   Monitor,
@@ -10,11 +11,12 @@ import {
   Truck,
 } from 'lucide-react';
 import {
+  CROP_CATALOG,
+  RURAL_VILLAGES,
   computeCorridorKPIs,
   createCustomDriverTruck,
   createInitialTrucks,
   matchLoadToBackhaul,
-  parseFarmerMessage,
   resetLoadCounter,
   resetParserState,
   type BackhaulTruck,
@@ -32,23 +34,37 @@ import {
 import { DriverConsole } from './components/DriverConsole';
 import { LoadingScreen } from './components/LoadingScreen';
 import { RoleSelectScreen, type UserRole } from './components/RoleSelectScreen';
+import { DatabaseModal } from './components/DatabaseModal';
 import {
   CorridorMap,
   type MapStyleId,
   type ViewMode,
 } from './components/CorridorMap';
 import { stopSpeaking } from './utils/voiceAudio';
+import { queryBackhaulAI } from './utils/aiClient';
+import {
+  clearCustomDriverDataset,
+  clearSellerDataset,
+  fetchDriverDataset,
+  fetchSellerDataset,
+  saveDriverRecord,
+  saveSellerRecord,
+  updateDriverStatus,
+  type DbStorageMode,
+  type DriverDatasetRecord,
+  type SellerDatasetRecord,
+} from './utils/dbClient';
 
 const MOBILE_BREAKPOINT = 860;
 const THEME_STORAGE_KEY = 'backhaulpool-theme';
 
 export function App() {
   const [showSplash, setShowSplash] = useState<boolean>(true);
-  // Null on initial site load so user chooses Seller or Driver first!
   const [role, setRole] = useState<UserRole | null>(null);
   const [language, setLanguage] = useState<LanguageCode>('en');
   const [mapStyle, setMapStyle] = useState<MapStyleId>('google');
   const [autoSpeakSolution, setAutoSpeakSolution] = useState<boolean>(true);
+  const [isAiThinking, setIsAiThinking] = useState<boolean>(false);
   const [isDark, setIsDark] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return window.localStorage.getItem(THEME_STORAGE_KEY) === 'dark';
@@ -75,7 +91,87 @@ export function App() {
   const [toastNotice, setToastNotice] = useState<string | null>(null);
   const simulatedPresetIndexRef = useRef(0);
 
+  // 2 Distinct Database Datasets: sellers & drivers
+  const [sellerDataset, setSellerDataset] = useState<SellerDatasetRecord[]>([]);
+  const [driverDataset, setDriverDataset] = useState<DriverDatasetRecord[]>([]);
+  const [dbStorageMode, setDbStorageMode] =
+    useState<DbStorageMode>('local-fallback');
+  const [showDbModal, setShowDbModal] = useState<boolean>(false);
+
   const kpis = useMemo(() => computeCorridorKPIs(trucks), [trucks]);
+
+  // Hydrate MongoDB / Local Datasets on initial load
+  useEffect(() => {
+    let active = true;
+    const hydrate = async () => {
+      const [sellersRes, driversRes] = await Promise.all([
+        fetchSellerDataset(),
+        fetchDriverDataset(),
+      ]);
+      if (!active) return;
+
+      setSellerDataset(sellersRes.records);
+      setDriverDataset(
+        driversRes.records.length > 0
+          ? driversRes.records
+          : trucksRef.current.map((t) => ({
+              id: t.id,
+              driverName: t.driverName,
+              vehicleModel: t.vehicleModel,
+              plateNumber: t.plateNumber,
+              departureWindow: t.departureWindow,
+              corridorId:
+                t.id === 'truck-2'
+                  ? 'khordha-bbsr'
+                  : t.id === 'truck-3'
+                  ? 'bbsr-khordha'
+                  : 'pipili-bbsr',
+              maxCapacityKg: t.maxCapacityKg,
+              driverAccepted: t.driverAccepted,
+              driverExtraEarnings: t.driverExtraEarnings,
+              isCustomDriver: false,
+              createdAt: new Date().toISOString(),
+            }))
+      );
+      setDbStorageMode(
+        sellersRes.storage === 'mongodb' || driversRes.storage === 'mongodb'
+          ? 'mongodb'
+          : 'local-fallback'
+      );
+
+      // Hydrate any custom registered drivers straight onto the live map!
+      const customSavedDrivers = driversRes.records.filter(
+        (d) => d.isCustomDriver
+      );
+      if (customSavedDrivers.length > 0) {
+        const existingIds = new Set(trucksRef.current.map((t) => t.id));
+        const restored = customSavedDrivers
+          .filter((d) => !existingIds.has(d.id))
+          .map((d) => ({
+            ...createCustomDriverTruck({
+              driverName: d.driverName,
+              vehicleModel: d.vehicleModel,
+              plateNumber: d.plateNumber,
+              departureWindow: d.departureWindow,
+              corridorId: d.corridorId,
+              maxCapacityKg: d.maxCapacityKg,
+            }),
+            id: d.id,
+            driverAccepted: d.driverAccepted,
+          }));
+        if (restored.length > 0) {
+          const next = [...restored, ...trucksRef.current];
+          trucksRef.current = next;
+          setTrucks(next);
+        }
+      }
+    };
+
+    void hydrate();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -111,8 +207,68 @@ export function App() {
     }, 3600);
   }, []);
 
+  const persistSellerLoad = useCallback(
+    (
+      matchedLoad: NonNullable<ReturnType<typeof matchLoadToBackhaul>['matchedLoad']>,
+      matchedTruck: BackhaulTruck
+    ) => {
+      const crop = CROP_CATALOG[matchedLoad.cropId];
+      const village =
+        RURAL_VILLAGES.find((v) => v.id === matchedLoad.villageId) ??
+        RURAL_VILLAGES[0];
+
+      const record: SellerDatasetRecord = {
+        id: `seller-${matchedLoad.id}-${Date.now()}`,
+        sellerName: matchedLoad.farmerName,
+        farmOrStoreName:
+          sellerProfile?.farmOrStoreName ?? `${matchedLoad.farmerName}'s Farm`,
+        address: matchedLoad.storeAddress ?? `${village.name}, ${village.block}`,
+        villageId: village.id,
+        villageName: village.name,
+        category: matchedLoad.category,
+        itemName: matchedLoad.customItemName ?? crop.names.en,
+        cropId: matchedLoad.cropId,
+        weightKg: matchedLoad.weightKg,
+        pickupWindow: matchedLoad.pickupWindow,
+        splitFare: matchedLoad.splitFare,
+        soloAutoFare: matchedLoad.soloAutoFare,
+        truckId: matchedTruck.id,
+        truckName: matchedTruck.name,
+        createdAt: new Date().toISOString(),
+      };
+
+      setSellerDataset((prev) => [record, ...prev]);
+      void saveSellerRecord(record).then((mode) => {
+        if (mode === 'mongodb') setDbStorageMode('mongodb');
+      });
+
+      // Also keep driver's earnings updated in driverDataset
+      setDriverDataset((prev) =>
+        prev.map((d) =>
+          d.id === matchedTruck.id
+            ? { ...d, driverExtraEarnings: matchedTruck.driverExtraEarnings }
+            : d
+        )
+      );
+      void updateDriverStatus(
+        matchedTruck.id,
+        matchedTruck.driverAccepted,
+        matchedTruck.driverExtraEarnings
+      );
+    },
+    [sellerProfile]
+  );
+
   const dispatchLoad = useCallback(
-    (input: FarmerLoadInput, transcript: string, meta?: VoiceSubmissionMeta) => {
+    (
+      input: FarmerLoadInput,
+      transcript: string,
+      meta?: VoiceSubmissionMeta & {
+        aiReply?: string;
+        aiProvider?: 'gemini' | 'backhaul-ai-engine';
+        suggestedFollowUps?: string[];
+      }
+    ) => {
       const result = matchLoadToBackhaul(input, trucksRef.current);
       if (!result.matched || !result.matchedLoad || !result.matchedTruck) {
         showNotice(
@@ -135,6 +291,9 @@ export function App() {
           loadId: matchedLoad.id,
           truckId: matchedTruck.id,
           transcript,
+          aiReply: meta?.aiReply,
+          aiProvider: meta?.aiProvider,
+          suggestedFollowUps: meta?.suggestedFollowUps,
           isVoiceNote: meta?.isVoiceNote ?? false,
           fromRealMic: meta?.fromRealMic ?? false,
           audioUrl: meta?.audioUrl,
@@ -145,6 +304,7 @@ export function App() {
       ]);
 
       setSelectedTruckId(matchedTruck.id);
+      persistSellerLoad(matchedLoad, matchedTruck);
 
       const updatedIds = Object.keys(result.fareUpdates);
       if (updatedIds.length > 0) {
@@ -156,7 +316,7 @@ export function App() {
         showNotice(meta.micNotice);
       }
     },
-    [language, showNotice]
+    [language, persistSellerLoad, showNotice]
   );
 
   const handleSubmitPreset = useCallback(
@@ -182,22 +342,64 @@ export function App() {
     [dispatchLoad, language, sellerProfile]
   );
 
+  // AI-Powered Chat Query & Voice Booking Handler
   const handleSubmitText = useCallback(
-    (text: string, meta?: VoiceSubmissionMeta) => {
-      const parsed = parseFarmerMessage(text, language);
-      dispatchLoad(
-        {
-          ...parsed,
-          farmerName: parsed.farmerName ?? sellerProfile?.sellerName,
-          storeAddress:
-            parsed.storeAddress ??
-            (sellerProfile
-              ? `${sellerProfile.farmOrStoreName}, ${sellerProfile.address}`
-              : undefined),
-        },
-        text,
-        meta ?? { isVoiceNote: false }
-      );
+    async (text: string, meta?: VoiceSubmissionMeta) => {
+      setIsAiThinking(true);
+      try {
+        const aiResult = await queryBackhaulAI({
+          message: text,
+          language,
+          trucks: trucksRef.current,
+          sellerProfile,
+        });
+
+        if (aiResult.intent === 'book_load' && aiResult.extractedLoad) {
+          dispatchLoad(
+            {
+              ...aiResult.extractedLoad,
+              farmerName:
+                aiResult.extractedLoad.farmerName ?? sellerProfile?.sellerName,
+              storeAddress:
+                aiResult.extractedLoad.storeAddress ??
+                (sellerProfile
+                  ? `${sellerProfile.farmOrStoreName}, ${sellerProfile.address}`
+                  : undefined),
+            },
+            text,
+            {
+              ...(meta ?? { isVoiceNote: false }),
+              aiReply: aiResult.replyText,
+              aiProvider: aiResult.aiProvider,
+              suggestedFollowUps: aiResult.suggestedFollowUps,
+            }
+          );
+          return;
+        }
+
+        // Pure AI Q&A / Quote / Spoilage / Truck Availability Answer (no false booking!)
+        setChatTurns((prev) => [
+          ...prev,
+          {
+            id: `ai-turn-${Date.now()}`,
+            transcript: text,
+            aiReply: aiResult.replyText,
+            aiProvider: aiResult.aiProvider,
+            suggestedFollowUps: aiResult.suggestedFollowUps,
+            isVoiceNote: meta?.isVoiceNote ?? false,
+            fromRealMic: meta?.fromRealMic ?? false,
+            audioUrl: meta?.audioUrl,
+            duration: meta?.duration ?? '0:04',
+            language,
+            timestamp: new Date().toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+            }),
+          },
+        ]);
+      } finally {
+        setIsAiThinking(false);
+      }
     },
     [dispatchLoad, language, sellerProfile]
   );
@@ -217,8 +419,28 @@ export function App() {
       trucksRef.current = updated;
       setTrucks(updated);
       setSelectedTruckId(newTruck.id);
+
+      const driverRec: DriverDatasetRecord = {
+        id: newTruck.id,
+        driverName: newTruck.driverName,
+        vehicleModel: newTruck.vehicleModel,
+        plateNumber: newTruck.plateNumber,
+        departureWindow: newTruck.departureWindow,
+        corridorId: input.corridorId,
+        maxCapacityKg: newTruck.maxCapacityKg,
+        driverAccepted: false,
+        driverExtraEarnings: 0,
+        isCustomDriver: true,
+        createdAt: new Date().toISOString(),
+      };
+
+      setDriverDataset((prev) => [driverRec, ...prev]);
+      void saveDriverRecord(driverRec).then((mode) => {
+        if (mode === 'mongodb') setDbStorageMode('mongodb');
+      });
+
       showNotice(
-        `Registered ${newTruck.driverName} (${newTruck.vehicleModel} · ${newTruck.plateNumber}) on live corridor!`
+        `Saved ${newTruck.driverName} (${newTruck.plateNumber}) to drivers dataset & live corridor!`
       );
     },
     [showNotice]
@@ -235,8 +457,10 @@ export function App() {
     (chosenRole: UserRole) => {
       setRole(chosenRole);
       setMobileTab('primary');
-      // If entering as Driver when no loads exist yet, seed 1 incoming request so Driver sees a live match immediately!
-      if (chosenRole === 'driver' && trucksRef.current.every((t) => t.pooledLoads.length === 0)) {
+      if (
+        chosenRole === 'driver' &&
+        trucksRef.current.every((t) => t.pooledLoads.length === 0)
+      ) {
         const firstPreset = VOICE_PRESETS[0];
         simulatedPresetIndexRef.current = 1;
         handleSubmitPreset(firstPreset);
@@ -247,11 +471,27 @@ export function App() {
 
   const handleToggleDriverAccept = useCallback((truckId: string) => {
     setTrucks((prev) =>
-      prev.map((truck) =>
-        truck.id === truckId
-          ? { ...truck, driverAccepted: !truck.driverAccepted }
-          : truck
-      )
+      prev.map((truck) => {
+        if (truck.id !== truckId) return truck;
+        const nextAccepted = !truck.driverAccepted;
+        setDriverDataset((dPrev) =>
+          dPrev.map((d) =>
+            d.id === truckId
+              ? {
+                  ...d,
+                  driverAccepted: nextAccepted,
+                  driverExtraEarnings: truck.driverExtraEarnings,
+                }
+              : d
+          )
+        );
+        void updateDriverStatus(
+          truckId,
+          nextAccepted,
+          truck.driverExtraEarnings
+        );
+        return { ...truck, driverAccepted: nextAccepted };
+      })
     );
   }, []);
 
@@ -272,6 +512,29 @@ export function App() {
     setSellerProfile(null);
     setSelectedTruckId(null);
     setToastNotice(null);
+    setSellerDataset([]);
+    setDriverDataset(
+      fresh.map((t) => ({
+        id: t.id,
+        driverName: t.driverName,
+        vehicleModel: t.vehicleModel,
+        plateNumber: t.plateNumber,
+        departureWindow: t.departureWindow,
+        corridorId:
+          t.id === 'truck-2'
+            ? 'khordha-bbsr'
+            : t.id === 'truck-3'
+            ? 'bbsr-khordha'
+            : 'pipili-bbsr',
+        maxCapacityKg: t.maxCapacityKg,
+        driverAccepted: false,
+        driverExtraEarnings: 0,
+        isCustomDriver: false,
+        createdAt: new Date().toISOString(),
+      }))
+    );
+    void clearSellerDataset();
+    void clearCustomDriverDataset();
   }, []);
 
   const handleViewMapForTruck = useCallback((truckId: string) => {
@@ -283,12 +546,10 @@ export function App() {
     setShowSplash(false);
   }, []);
 
-  // ─── INITIAL SITE LOAD: SPLASH LOADING SCREEN ───
   if (showSplash) {
     return <LoadingScreen onComplete={handleSplashComplete} />;
   }
 
-  // ─── ROLE SELECTION: SELLER vs. DRIVER ───
   if (role === null) {
     return (
       <RoleSelectScreen
@@ -300,6 +561,10 @@ export function App() {
   }
 
   const themeClass = isDark ? 'dark-theme' : '';
+  const dbCounts = {
+    sellers: sellerDataset.length,
+    drivers: driverDataset.length,
+  };
 
   const renderPrimaryPanel = (isMobileLayout: boolean) =>
     role === 'seller' ? (
@@ -312,7 +577,7 @@ export function App() {
         onSaveSellerProfile={setSellerProfile}
         onSubmitSellerListing={handleSubmitSellerListing}
         onSubmitPreset={handleSubmitPreset}
-        onSubmitText={handleSubmitText}
+        onSubmitText={(txt, m) => void handleSubmitText(txt, m)}
         selectedTruckId={selectedTruckId}
         onSelectTruck={setSelectedTruckId}
         isDark={isDark}
@@ -320,6 +585,7 @@ export function App() {
         onViewMapForTruck={isMobileLayout ? handleViewMapForTruck : undefined}
         autoSpeakSolution={autoSpeakSolution}
         onToggleAutoSpeak={() => setAutoSpeakSolution((p) => !p)}
+        isAiThinking={isAiThinking}
       />
     ) : (
       <DriverConsole
@@ -337,7 +603,7 @@ export function App() {
       />
     );
 
-  // ─── MOBILE MODE (Edge-to-Edge on Phones, Sleek Phone Frame on Desktop) ───
+  // ─── MOBILE MODE ───
   if (viewMode === 'mobile') {
     return (
       <div
@@ -358,7 +624,7 @@ export function App() {
                 }`
           }
         >
-          {/* Slim Mobile Header: Role Toggle + Dark Mode + Desktop/Mobile + Reset */}
+          {/* Slim Mobile Header */}
           <div
             className={`flex shrink-0 items-center justify-between gap-1.5 px-2.5 py-2 text-[#FAF8F4] ${
               role === 'driver'
@@ -370,7 +636,6 @@ export function App() {
                 : 'bg-[#134E33]'
             }`}
           >
-            {/* Logo + 1-Tap Seller / Driver Switcher */}
             <div className="flex items-center gap-1.5">
               <div className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white p-0.5 shadow-xs">
                 <img
@@ -387,7 +652,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => setRole('seller')}
-                  className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[10px] font-extrabold transition-all ${
+                  className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 text-[10px] font-extrabold transition-all ${
                     role === 'seller'
                       ? 'bg-[#FAF8F4] text-[#1B6B46]'
                       : 'text-white/80 hover:text-white'
@@ -399,7 +664,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => setRole('driver')}
-                  className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[10px] font-extrabold transition-all ${
+                  className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 text-[10px] font-extrabold transition-all ${
                     role === 'driver'
                       ? 'bg-[#FAF8F4] text-[#B45309]'
                       : 'text-white/80 hover:text-white'
@@ -412,6 +677,15 @@ export function App() {
             </div>
 
             <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setShowDbModal(true)}
+                title="View Sellers & Drivers Datasets"
+                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg bg-white/14 text-amber-300 hover:bg-white/25"
+              >
+                <Database className="h-3.5 w-3.5" />
+              </button>
+
               <button
                 type="button"
                 onClick={handleToggleDark}
@@ -429,10 +703,9 @@ export function App() {
                 type="button"
                 onClick={() => handleViewModeChange('desktop')}
                 title="Switch to Desktop Mode"
-                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg bg-white/14 px-2 text-[10px] font-extrabold text-white hover:bg-white/25"
+                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg bg-white/14 text-white hover:bg-white/25"
               >
-                <Monitor className="h-3 w-3" />
-                <span>Desktop</span>
+                <Monitor className="h-3.5 w-3.5" />
               </button>
 
               <button
@@ -468,6 +741,8 @@ export function App() {
                 onSelectTruck={setSelectedTruckId}
                 onToggleDriverAccept={handleToggleDriverAccept}
                 onResetDemo={handleResetDemo}
+                onOpenDatabase={() => setShowDbModal(true)}
+                dbCounts={dbCounts}
                 isMobileLayout={true}
               />
             )}
@@ -511,7 +786,7 @@ export function App() {
               ) : (
                 <>
                   <MessageSquare className="h-4 w-4" />
-                  <span>WhatsApp Voice</span>
+                  <span>AI Voice Chat</span>
                 </>
               )}
               {chatTurns.length > 0 && (
@@ -556,18 +831,27 @@ export function App() {
             </button>
           </nav>
         </div>
+
+        <DatabaseModal
+          isOpen={showDbModal}
+          onClose={() => setShowDbModal(false)}
+          isDark={isDark}
+          storageMode={dbStorageMode}
+          sellers={sellerDataset}
+          drivers={driverDataset}
+        />
       </div>
     );
   }
 
-  // ─── DESKTOP MODE (Signature 32% Role Panel + 68% Full-Bleed Map) ───
+  // ─── DESKTOP MODE ───
   return (
     <div
       className={`${themeClass} relative flex h-[100dvh] w-screen overflow-x-auto overflow-y-hidden transition-colors ${
         isDark ? 'bg-[#0A110E] text-[#ECFDF5]' : 'bg-[#FAF8F4] text-[#18261F]'
       }`}
     >
-      {/* Left 32% Field Surface — Seller WhatsApp Simulator OR Driver Dispatch Console */}
+      {/* Left 32% Field Surface — Seller AI WhatsApp Simulator OR Driver Console */}
       <div
         className={`h-full w-[32%] min-w-[355px] max-w-[445px] shrink-0 border-r ${
           isDark ? 'border-emerald-400/12' : 'border-[#1B6B46]/12'
@@ -594,6 +878,8 @@ export function App() {
           onSelectTruck={setSelectedTruckId}
           onToggleDriverAccept={handleToggleDriverAccept}
           onResetDemo={handleResetDemo}
+          onOpenDatabase={() => setShowDbModal(true)}
+          dbCounts={dbCounts}
         />
 
         {toastNotice && (
@@ -604,6 +890,15 @@ export function App() {
           </div>
         )}
       </div>
+
+      <DatabaseModal
+        isOpen={showDbModal}
+        onClose={() => setShowDbModal(false)}
+        isDark={isDark}
+        storageMode={dbStorageMode}
+        sellers={sellerDataset}
+        drivers={driverDataset}
+      />
     </div>
   );
 }
