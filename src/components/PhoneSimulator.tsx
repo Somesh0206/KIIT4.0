@@ -708,9 +708,13 @@ export function PhoneSimulator({
         {!isMobileLayout && (
           <div className="mb-2 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#FAF8F4] text-[#1B6B46] shadow-sm">
-                <Truck className="h-4.5 w-4.5 stroke-[2.4]" />
-                <span className="absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#1B6B46] bg-emerald-400" />
+              <div className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white p-1 shadow-sm">
+                <img
+                  src="/logo.png"
+                  alt="BackhaulPool"
+                  className="h-full w-full object-contain"
+                />
+                <span className="absolute right-0 bottom-0 h-2.5 w-2.5 rounded-full border-2 border-[#1B6B46] bg-emerald-400" />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">

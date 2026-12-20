@@ -27,6 +27,7 @@ import {
   type VoiceSubmissionMeta,
 } from './components/PhoneSimulator';
 import { DriverConsole } from './components/DriverConsole';
+import { LoadingScreen } from './components/LoadingScreen';
 import { RoleSelectScreen, type UserRole } from './components/RoleSelectScreen';
 import {
   CorridorMap,
@@ -39,6 +40,7 @@ const MOBILE_BREAKPOINT = 860;
 const THEME_STORAGE_KEY = 'backhaulpool-theme';
 
 export function App() {
+  const [showSplash, setShowSplash] = useState<boolean>(true);
   // Null on initial site load so user chooses Seller or Driver first!
   const [role, setRole] = useState<UserRole | null>(null);
   const [language, setLanguage] = useState<LanguageCode>('en');
@@ -234,7 +236,16 @@ export function App() {
     setMobileTab('map');
   }, []);
 
-  // ─── INITIAL SITE LOAD: SELLER vs. DRIVER SELECTION SCREEN ───
+  const handleSplashComplete = useCallback(() => {
+    setShowSplash(false);
+  }, []);
+
+  // ─── INITIAL SITE LOAD: SPLASH LOADING SCREEN ───
+  if (showSplash) {
+    return <LoadingScreen onComplete={handleSplashComplete} />;
+  }
+
+  // ─── ROLE SELECTION: SELLER vs. DRIVER ───
   if (role === null) {
     return (
       <RoleSelectScreen
@@ -312,36 +323,45 @@ export function App() {
                 : 'bg-[#134E33]'
             }`}
           >
-            {/* 1-Tap Seller / Driver Switcher */}
-            <div
-              className="inline-flex items-center rounded-lg bg-black/25 p-0.5"
-              role="group"
-              aria-label="Switch user role"
-            >
-              <button
-                type="button"
-                onClick={() => setRole('seller')}
-                className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[10px] font-extrabold transition-all ${
-                  role === 'seller'
-                    ? 'bg-[#FAF8F4] text-[#1B6B46]'
-                    : 'text-white/80 hover:text-white'
-                }`}
+            {/* Logo + 1-Tap Seller / Driver Switcher */}
+            <div className="flex items-center gap-1.5">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white p-0.5 shadow-xs">
+                <img
+                  src="/logo.png"
+                  alt="BackhaulPool"
+                  className="h-full w-full object-contain"
+                />
+              </div>
+              <div
+                className="inline-flex items-center rounded-lg bg-black/25 p-0.5"
+                role="group"
+                aria-label="Switch user role"
               >
-                <Sprout className="h-3 w-3" />
-                <span>Seller</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setRole('driver')}
-                className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[10px] font-extrabold transition-all ${
-                  role === 'driver'
-                    ? 'bg-[#FAF8F4] text-[#B45309]'
-                    : 'text-white/80 hover:text-white'
-                }`}
-              >
-                <Truck className="h-3 w-3" />
-                <span>Driver</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setRole('seller')}
+                  className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[10px] font-extrabold transition-all ${
+                    role === 'seller'
+                      ? 'bg-[#FAF8F4] text-[#1B6B46]'
+                      : 'text-white/80 hover:text-white'
+                  }`}
+                >
+                  <Sprout className="h-3 w-3" />
+                  <span>Seller</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRole('driver')}
+                  className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[10px] font-extrabold transition-all ${
+                    role === 'driver'
+                      ? 'bg-[#FAF8F4] text-[#B45309]'
+                      : 'text-white/80 hover:text-white'
+                  }`}
+                >
+                  <Truck className="h-3 w-3" />
+                  <span>Driver</span>
+                </button>
+              </div>
             </div>
 
             <div className="flex items-center gap-1">

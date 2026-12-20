@@ -6,7 +6,6 @@ import {
   MapPin,
   PlusCircle,
   Square,
-  Truck,
   Volume2,
 } from 'lucide-react';
 import {
@@ -106,8 +105,12 @@ export function DriverConsole({
         {!isMobileLayout && (
           <div className="mb-2 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#FAF8F4] text-[#B45309] shadow-sm">
-                <Truck className="h-4.5 w-4.5 stroke-[2.4]" />
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white p-1 shadow-sm">
+                <img
+                  src="/logo.png"
+                  alt="BackhaulPool"
+                  className="h-full w-full object-contain"
+                />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">

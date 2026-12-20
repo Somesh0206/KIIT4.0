@@ -73,9 +73,13 @@ export function RoleSelectScreen({
             </span>
           </div>
 
-          <div className="flex items-center justify-center gap-2.5">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#1B6B46] text-[#FAF8F4] shadow-md">
-              <Truck className="h-6 w-6 stroke-[2.3]" />
+          <div className="flex items-center justify-center gap-3">
+            <div className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-2xl border border-[#1B6B46]/20 bg-white p-1.5 shadow-md">
+              <img
+                src="/logo.png"
+                alt="BackhaulPool Logo"
+                className="h-full w-full object-contain"
+              />
             </div>
             <h1 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight">
               BackhaulPool
