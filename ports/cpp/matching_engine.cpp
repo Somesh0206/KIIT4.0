@@ -3,8 +3,9 @@
 #include <cstddef>
 #include <iomanip>
 #include <iostream>
+#include <map>
+#include <sstream>
 #include <string>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -13,6 +14,24 @@ namespace backhaulpool {
 const double EARTH_RADIUS_KM = 6371.0;
 const double RURAL_ROAD_FACTOR = 1.18;
 const double PI = 3.14159265358979323846;
+
+inline int roundToInt(double val) {
+    return static_cast<int>(std::floor(val + 0.5));
+}
+
+inline double round1(double val) {
+    return std::floor(val * 10.0 + 0.5) / 10.0;
+}
+
+inline double round2(double val) {
+    return std::floor(val * 100.0 + 0.5) / 100.0;
+}
+
+inline std::string intToString(int value) {
+    std::ostringstream oss;
+    oss << value;
+    return oss.str();
+}
 
 struct Coordinates {
     double lat;
@@ -118,7 +137,7 @@ double routeDistanceKm(const std::vector<Coordinates> &pts) {
     for (std::size_t i = 0; i + 1 < pts.size(); ++i) {
         total += haversineKm(pts[i], pts[i + 1]) * RURAL_ROAD_FACTOR;
     }
-    return std::round(total * 100.0) / 100.0;
+    return round2(total);
 }
 
 std::pair<std::vector<Coordinates>, double>
@@ -147,14 +166,13 @@ insertWaypointMinDetour(const std::vector<Coordinates> &route,
     std::vector<Coordinates> updated = route;
     updated.insert(updated.begin() + static_cast<std::ptrdiff_t>(bestIdx),
                    pickup);
-    return std::make_pair(updated, std::round(minAdded * 10.0) / 10.0);
+    return std::make_pair(updated, round1(minAdded));
 }
 
 int calculateSoloAutoFare(const Coordinates &village, const Coordinates &hub,
                           int weightKg) {
     double directKm = haversineKm(village, hub) * RURAL_ROAD_FACTOR;
-    return static_cast<int>(
-        std::llround(150.0 + directKm * 18.5 + weightKg * 0.42));
+    return roundToInt(150.0 + directKm * 18.5 + weightKg * 0.42);
 }
 
 void recalculateTruckSplitFares(BackhaulTruck &truck) {
@@ -174,9 +192,9 @@ void recalculateTruckSplitFares(BackhaulTruck &truck) {
 
     double discount =
         std::min(0.24, std::max(0.0, static_cast<double>(n - 1) * 0.08));
-    int totalPoolCost = static_cast<int>(
-        std::llround((190.0 + truck.detourKm * 18.0 + totalWeightKg * 0.48) *
-                     (1.0 - discount)));
+    int totalPoolCost = roundToInt(
+        (190.0 + truck.detourKm * 18.0 + totalWeightKg * 0.48) *
+        (1.0 - discount));
 
     int totalCollected = 0;
     for (std::size_t i = 0; i < n; ++i) {
@@ -184,23 +202,21 @@ void recalculateTruckSplitFares(BackhaulTruck &truck) {
         double ratio = totalShareWeight > 0.0
                            ? (shareWeights[i] / totalShareWeight)
                            : (1.0 / static_cast<double>(n));
-        int cap = static_cast<int>(std::llround(ld.soloAutoFare * 0.72));
-        int fare = std::max(
-            45, std::min(cap, static_cast<int>(std::llround(totalPoolCost * ratio))));
+        int cap = roundToInt(ld.soloAutoFare * 0.72);
+        int fare = std::max(45, std::min(cap, roundToInt(totalPoolCost * ratio)));
 
         if (ld.initialSplitFare == 0) ld.initialSplitFare = fare;
         ld.splitFare = fare;
         ld.fareDropFromInitial = std::max(0, ld.initialSplitFare - fare);
         ld.savingsPercent = std::max(
             10,
-            static_cast<int>(std::llround(
-                (static_cast<double>(ld.soloAutoFare - fare) / ld.soloAutoFare) *
-                100.0)));
+            roundToInt((static_cast<double>(ld.soloAutoFare - fare) /
+                        static_cast<double>(ld.soloAutoFare)) *
+                       100.0));
         totalCollected += fare;
     }
 
-    truck.driverExtraEarnings =
-        static_cast<int>(std::llround(totalCollected * 0.88));
+    truck.driverExtraEarnings = roundToInt(totalCollected * 0.88);
 }
 
 class MatchingEngine {
@@ -254,11 +270,13 @@ public:
     int matchLoad(const std::string &cropId, int weightKg,
                   const std::string &villageId,
                   const std::string &pickupWindow) {
-        const Village &village = villages_.count(villageId)
-                                     ? villages_.at(villageId)
-                                     : villages_.at("vil-pipili");
-        const CropMeta &crop =
-            crops_.count(cropId) ? crops_.at(cropId) : crops_.at("tomatoes");
+        std::map<std::string, Village>::const_iterator vIt = villages_.find(villageId);
+        if (vIt == villages_.end()) vIt = villages_.find("vil-pipili");
+        const Village &village = vIt->second;
+
+        std::map<std::string, CropMeta>::const_iterator cIt = crops_.find(cropId);
+        if (cIt == crops_.end()) cIt = crops_.find("tomatoes");
+        const CropMeta &crop = cIt->second;
 
         int bestIdx = -1;
         double bestScore = 1e9;
@@ -281,24 +299,24 @@ public:
                 bestScore = score;
                 bestIdx = static_cast<int>(i);
                 bestDetour = addedKm;
-                bestRoute = std::move(inserted.first);
+                bestRoute = inserted.first;
             }
         }
 
         if (bestIdx < 0) return -1;
 
         BackhaulTruck &truck = trucks_[static_cast<std::size_t>(bestIdx)];
-        truck.activeRoute = std::move(bestRoute);
-        truck.detourKm = std::round((truck.detourKm + bestDetour) * 10.0) / 10.0;
+        truck.activeRoute = bestRoute;
+        truck.detourKm = round1(truck.detourKm + bestDetour);
         truck.currentLoadKg += weightKg;
         truck.fillPercent = std::min(
             100,
-            static_cast<int>(std::llround(
-                (static_cast<double>(truck.currentLoadKg) / truck.maxCapacityKg) *
-                100.0)));
+            roundToInt((static_cast<double>(truck.currentLoadKg) /
+                        static_cast<double>(truck.maxCapacityKg)) *
+                       100.0));
 
         PooledLoad ld;
-        ld.id = "load-" + std::to_string(++loadSeq_);
+        ld.id = "load-" + intToString(++loadSeq_);
         ld.cropId = crop.id;
         ld.weightKg = weightKg;
         ld.villageId = village.id;
@@ -316,8 +334,8 @@ public:
     const std::vector<BackhaulTruck> &trucks() const { return trucks_; }
 
 private:
-    std::unordered_map<std::string, Village> villages_;
-    std::unordered_map<std::string, CropMeta> crops_;
+    std::map<std::string, Village> villages_;
+    std::map<std::string, CropMeta> crops_;
     std::vector<BackhaulTruck> trucks_;
     int loadSeq_;
 };
