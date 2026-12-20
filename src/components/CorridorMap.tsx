@@ -1,13 +1,15 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import {
   CheckCircle2,
   Compass,
   Map as MapIcon,
   Monitor,
+  Moon,
   RotateCcw,
   Satellite,
   Smartphone,
+  Sun,
   Truck,
 } from 'lucide-react';
 import {
@@ -19,6 +21,12 @@ import {
   type CorridorKPIs,
   type LanguageCode,
 } from '../utils/matchingEngine';
+import {
+  fetchRealRoadTrack,
+  getCachedRoadTrack,
+  getRouteCacheKey,
+  type RoadTrackResult,
+} from '../utils/roadRouting';
 import { KPIBar } from './KPIBar';
 
 export type MapStyleId = 'google' | 'apple' | 'satellite';
@@ -32,6 +40,8 @@ interface CorridorMapProps {
   onMapStyleChange: (style: MapStyleId) => void;
   viewMode: ViewMode;
   onViewModeChange: (mode: ViewMode) => void;
+  isDark: boolean;
+  onToggleDark: () => void;
   selectedTruckId: string | null;
   onSelectTruck: (truckId: string) => void;
   onToggleDriverAccept: (truckId: string) => void;
@@ -74,53 +84,26 @@ const MAP_STYLE_OPTIONS: { id: MapStyleId; label: string }[] = [
   { id: 'satellite', label: 'Satellite' },
 ];
 
-/**
- * Generates a smooth organic curve through waypoints using quadratic midpoint
- * interpolation so matched backhaul routes bend gracefully through village pins.
- */
-function buildCurvedRoute(points: Coordinates[]): Coordinates[] {
-  if (points.length <= 2) return points;
-
-  const curved: Coordinates[] = [points[0]];
-  for (let i = 1; i < points.length - 1; i++) {
-    const prev = points[i - 1];
-    const curr = points[i];
-    const next = points[i + 1];
-
-    const startLat = (prev[0] + curr[0]) / 2;
-    const startLng = (prev[1] + curr[1]) / 2;
-    const endLat = (curr[0] + next[0]) / 2;
-    const endLng = (curr[1] + next[1]) / 2;
-
-    const steps = 10;
-    for (let s = 0; s <= steps; s++) {
-      const t = s / steps;
-      const inv = 1 - t;
-      const lat =
-        inv * inv * startLat + 2 * inv * t * curr[0] + t * t * endLat;
-      const lng =
-        inv * inv * startLng + 2 * inv * t * curr[1] + t * t * endLng;
-      curved.push([lat, lng]);
-    }
-  }
-  curved.push(points[points.length - 1]);
-  return curved;
-}
-
 function getMidpoint(points: Coordinates[]): Coordinates {
   if (points.length === 0) return [20.165, 85.74];
   return points[Math.floor(points.length / 2)];
 }
 
-function buildNavLinksHtml(coords: Coordinates, label: string): string {
+function buildNavLinksHtml(
+  coords: Coordinates,
+  label: string,
+  isDark: boolean
+): string {
   const [lat, lng] = coords;
   const gUrl = `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
   const aUrl = `https://maps.apple.com/?ll=${lat},${lng}&q=${encodeURIComponent(label)}`;
+  const gColor = isDark ? '#6EE7B7' : '#1B6B46';
+  const aColor = isDark ? '#FBBF24' : '#B45309';
   return `
-    <div style="margin-top:6px;padding-top:5px;border-top:1px solid rgba(27,107,70,0.14);display:flex;gap:8px;font-size:11px;font-weight:700;">
-      <a href="${gUrl}" target="_blank" rel="noopener noreferrer" style="color:#1B6B46;text-decoration:none;">Google Maps ↗</a>
+    <div style="margin-top:6px;padding-top:5px;border-top:1px solid rgba(100,140,120,0.22);display:flex;gap:8px;font-size:11px;font-weight:700;">
+      <a href="${gUrl}" target="_blank" rel="noopener noreferrer" style="color:${gColor};text-decoration:none;">Google Maps ↗</a>
       <span style="color:#94A3B8;">·</span>
-      <a href="${aUrl}" target="_blank" rel="noopener noreferrer" style="color:#B45309;text-decoration:none;">Apple Maps ↗</a>
+      <a href="${aUrl}" target="_blank" rel="noopener noreferrer" style="color:${aColor};text-decoration:none;">Apple Maps ↗</a>
     </div>
   `;
 }
@@ -133,6 +116,8 @@ export function CorridorMap({
   onMapStyleChange,
   viewMode,
   onViewModeChange,
+  isDark,
+  onToggleDark,
   selectedTruckId,
   onSelectTruck,
   onToggleDriverAccept,
@@ -143,6 +128,43 @@ export function CorridorMap({
   const mapRef = useRef<L.Map | null>(null);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
   const dynamicLayerRef = useRef<L.LayerGroup | null>(null);
+
+  // Store OSRM real road-snapped tracks keyed by waypoint signature
+  const [roadTracks, setRoadTracks] = useState<Record<string, RoadTrackResult>>({});
+
+  // Fetch real OSRM driving road geometry whenever any truck route changes
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadAllRealRoutes = async () => {
+      const updates: Record<string, RoadTrackResult> = {};
+      await Promise.all(
+        trucks.map(async (truck) => {
+          const waypoints =
+            truck.pooledLoads.length > 0
+              ? truck.activeRoute
+              : truck.baseReturnRoute;
+          const key = getRouteCacheKey(waypoints);
+          const cached = getCachedRoadTrack(waypoints);
+          if (cached) {
+            updates[key] = cached;
+            return;
+          }
+          const track = await fetchRealRoadTrack(waypoints);
+          updates[key] = track;
+        })
+      );
+
+      if (!cancelled && Object.keys(updates).length > 0) {
+        setRoadTracks((prev) => ({ ...prev, ...updates }));
+      }
+    };
+
+    void loadAllRealRoutes();
+    return () => {
+      cancelled = true;
+    };
+  }, [trucks]);
 
   // Initialize Leaflet map once
   useEffect(() => {
@@ -169,7 +191,6 @@ export function CorridorMap({
     tileLayerRef.current = tileLayer;
     dynamicLayerRef.current = dynamicLayer;
 
-    // Fit corridor cleanly with margins for top pills & bottom glass KPI bar
     const allPoints: Coordinates[] = [
       ...RURAL_VILLAGES.map((v) => v.coords),
       ...MANDI_HUBS.map((h) => h.coords),
@@ -181,7 +202,6 @@ export function CorridorMap({
       maxZoom: 12,
     });
 
-    // Keep Leaflet sized properly across viewport / mode / tab changes
     const observer = new ResizeObserver(() => {
       map.invalidateSize({ animate: false });
     });
@@ -197,7 +217,7 @@ export function CorridorMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Swap map tile provider cleanly whenever mapStyle changes (Google / Apple / Satellite)
+  // Swap map tile provider cleanly whenever mapStyle changes
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -217,7 +237,7 @@ export function CorridorMap({
     tileLayerRef.current = nextLayer;
   }, [mapStyle]);
 
-  // Re-render routes, village spoilage halos, and hub markers whenever trucks or mapStyle update
+  // Re-render real road tracks, spoilage countdown halos, and hub markers
   useEffect(() => {
     const map = mapRef.current;
     const layer = dynamicLayerRef.current;
@@ -225,28 +245,33 @@ export function CorridorMap({
 
     layer.clearLayers();
 
-    const isSat = mapStyle === 'satellite';
+    const isHighContrastBg = mapStyle === 'satellite' || isDark;
+    const popupInk = isDark ? '#ECFDF5' : '#18261F';
 
-    // 1. Render Truck Backhaul Vectors (Empty Dashed Amber vs Matched Glowing Emerald)
+    // 1. Render Truck Real Road Tracks (Empty Dashed Amber vs Matched Glowing Emerald)
     trucks.forEach((truck) => {
       const isMatched = truck.pooledLoads.length > 0;
       const isSelected = selectedTruckId === truck.id;
-      const pathCoords = isMatched
-        ? buildCurvedRoute(truck.activeRoute)
-        : buildCurvedRoute(truck.baseReturnRoute);
+      const waypoints = isMatched ? truck.activeRoute : truck.baseReturnRoute;
+      const key = getRouteCacheKey(waypoints);
+      const realTrack = roadTracks[key] ?? getCachedRoadTrack(waypoints);
+      const pathCoords = realTrack?.coordinates ?? waypoints;
+      const realRoadTag = realTrack?.isRealRoad
+        ? `Real Road Track · ${realTrack.distanceKm ?? truck.baseEmptyKm} km`
+        : 'Snapping to highway…';
 
       if (!isMatched) {
-        // Unmatched returning empty truck: dashed muted-amber path
+        // Unmatched returning empty truck along real road track
         L.polyline(pathCoords, {
-          color: isSat ? '#FBBF24' : '#D97706',
-          weight: isSelected ? 4.2 : 3.2,
-          opacity: isSat ? 0.9 : 0.72,
+          color: isHighContrastBg ? '#FBBF24' : '#D97706',
+          weight: isSelected ? 4.4 : 3.4,
+          opacity: isHighContrastBg ? 0.9 : 0.76,
           dashArray: '8 9',
           lineCap: 'round',
+          lineJoin: 'round',
           className: 'empty-backhaul-path',
         }).addTo(layer);
 
-        // Compact floating empty truck tag
         const mid = getMidpoint(pathCoords);
         const emptyIcon = L.divIcon({
           className: '',
@@ -255,14 +280,14 @@ export function CorridorMap({
           html: `
             <div style="
               display:inline-flex;align-items:center;gap:5px;
-              background:rgba(250,248,244,0.94);
-              border:1.5px dashed rgba(217,119,6,0.75);
-              color:#92400E;
+              background:${isDark ? 'rgba(18,30,24,0.94)' : 'rgba(250,248,244,0.94)'};
+              border:1.5px dashed ${isDark ? 'rgba(251,191,36,0.75)' : 'rgba(217,119,6,0.75)'};
+              color:${isDark ? '#FDE68A' : '#92400E'};
               padding:3px 9px;border-radius:999px;
               font-size:10.5px;font-weight:700;white-space:nowrap;
-              box-shadow:0 3px 10px rgba(24,38,31,0.14);
+              box-shadow:0 3px 10px rgba(0,0,0,0.2);
             ">
-              <span style="width:6px;height:6px;border-radius:999px;background:#D97706;"></span>
+              <span style="width:6px;height:6px;border-radius:999px;background:#F59E0B;"></span>
               <span>Empty · ${truck.name.split(' ')[0]}</span>
             </div>
           `,
@@ -271,28 +296,29 @@ export function CorridorMap({
         L.marker(mid, { icon: emptyIcon, interactive: true })
           .on('click', () => onSelectTruck(truck.id))
           .bindPopup(
-            `<div style="font-size:12px;line-height:1.4;color:#18261F;">
-              <strong style="color:#B45309;">${truck.name} (${truck.plateNumber})</strong><br/>
+            `<div style="font-size:12px;line-height:1.45;color:${popupInk};">
+              <strong style="color:#F59E0B;">${truck.name} (${truck.plateNumber})</strong><br/>
               Empty return: ${truck.originName} → ${truck.destinationName}<br/>
-              Free capacity: <strong>${truck.maxCapacityKg} kg</strong>
-              ${buildNavLinksHtml(truck.destinationCoords, truck.destinationName)}
+              Free capacity: <strong>${truck.maxCapacityKg} kg</strong><br/>
+              <span style="font-size:10.5px;opacity:0.75;">🛣️ ${realRoadTag}</span>
+              ${buildNavLinksHtml(truck.destinationCoords, truck.destinationName, isDark)}
             </div>`,
             { className: 'backhaul-popup' }
           )
           .addTo(layer);
       } else {
-        // Matched pooled truck: glowing emerald route
+        // Matched pooled truck along real road track: glowing emerald
         L.polyline(pathCoords, {
-          color: isSat ? '#6EE7B7' : truck.driverAccepted ? '#10B981' : '#34D399',
+          color: isHighContrastBg ? '#6EE7B7' : truck.driverAccepted ? '#10B981' : '#34D399',
           weight: isSelected ? 15 : 12,
-          opacity: isSat ? 0.42 : isSelected ? 0.34 : 0.26,
+          opacity: isHighContrastBg ? 0.42 : isSelected ? 0.34 : 0.26,
           lineCap: 'round',
           lineJoin: 'round',
         }).addTo(layer);
 
         L.polyline(pathCoords, {
-          color: isSat ? '#10B981' : '#1B6B46',
-          weight: isSelected ? 5.5 : 4.6,
+          color: isHighContrastBg ? '#10B981' : '#1B6B46',
+          weight: isSelected ? 5.6 : 4.8,
           opacity: 0.98,
           lineCap: 'round',
           lineJoin: 'round',
@@ -307,7 +333,6 @@ export function CorridorMap({
           className: 'emerald-flow-path',
         }).addTo(layer);
 
-        // Floating Route Telemetry Badge (+2.4 km detour · 78% full)
         const mid = getMidpoint(pathCoords);
         const badgeBg = truck.driverAccepted ? '#134E33' : '#1B6B46';
         const routePillIcon = L.divIcon({
@@ -322,7 +347,7 @@ export function CorridorMap({
               border:2px solid #FAF8F4;
               padding:4px 10px;border-radius:999px;
               font-size:11px;font-weight:800;white-space:nowrap;
-              box-shadow:0 8px 20px rgba(27,107,70,0.38);
+              box-shadow:0 8px 20px rgba(0,0,0,0.34);
             ">
               <span>${truck.driverAccepted ? '✓' : '🚛'}</span>
               <span>+${truck.detourKm} km detour</span>
@@ -335,12 +360,13 @@ export function CorridorMap({
         L.marker(mid, { icon: routePillIcon, zIndexOffset: 500 })
           .on('click', () => onSelectTruck(truck.id))
           .bindPopup(
-            `<div style="font-size:12px;line-height:1.45;color:#18261F;">
-              <strong style="color:#1B6B46;">${truck.name} · ${truck.plateNumber}</strong><br/>
+            `<div style="font-size:12px;line-height:1.45;color:${popupInk};">
+              <strong style="color:${isDark ? '#6EE7B7' : '#1B6B46'};">${truck.name} · ${truck.plateNumber}</strong><br/>
               Driver: <strong>${truck.driverName}</strong> (${truck.driverAccepted ? 'Confirmed ✓' : 'Awaiting tap'})<br/>
               Pooled: <strong>${truck.currentLoadKg} / ${truck.maxCapacityKg} kg (${truck.fillPercent}%)</strong><br/>
-              Extra Return Earnings: <strong style="color:#1B6B46;">+₹${truck.driverExtraEarnings}</strong>
-              ${buildNavLinksHtml(truck.destinationCoords, truck.destinationName)}
+              Extra Return Earnings: <strong style="color:${isDark ? '#6EE7B7' : '#1B6B46'};">+₹${truck.driverExtraEarnings}</strong><br/>
+              <span style="font-size:10.5px;opacity:0.75;">🛣️ ${realRoadTag}</span>
+              ${buildNavLinksHtml(truck.destinationCoords, truck.destinationName, isDark)}
             </div>`,
             { className: 'backhaul-popup' }
           )
@@ -362,7 +388,7 @@ export function CorridorMap({
             border:2px solid ${isCold ? '#38BDF8' : '#D97706'};
             padding:4px 10px;border-radius:12px;
             font-size:11px;font-weight:800;white-space:nowrap;
-            box-shadow:0 6px 18px rgba(24,38,31,0.28);
+            box-shadow:0 6px 18px rgba(0,0,0,0.32);
           ">
             <span>${isCold ? '❄️' : '🏛️'}</span>
             <span>${hub.shortName}</span>
@@ -372,10 +398,10 @@ export function CorridorMap({
 
       L.marker(hub.coords, { icon: hubIcon, zIndexOffset: 400 })
         .bindPopup(
-          `<div style="font-size:12px;color:#18261F;">
+          `<div style="font-size:12px;color:${popupInk};">
             <strong>${hub.name}</strong><br/>
             Type: ${isCold ? 'Cold-Storage & Block Mandi' : 'District Wholesale Mandi'}
-            ${buildNavLinksHtml(hub.coords, hub.name)}
+            ${buildNavLinksHtml(hub.coords, hub.name, isDark)}
           </div>`,
           { className: 'backhaul-popup' }
         )
@@ -400,14 +426,14 @@ export function CorridorMap({
           html: `
             <div style="
               display:inline-flex;align-items:center;gap:5px;
-              background:rgba(250,248,244,0.95);
-              border:1.5px solid rgba(24,38,31,0.26);
-              color:#18261F;
+              background:${isDark ? 'rgba(18,30,24,0.94)' : 'rgba(250,248,244,0.95)'};
+              border:1.5px solid ${isDark ? 'rgba(52,211,153,0.35)' : 'rgba(24,38,31,0.26)'};
+              color:${isDark ? '#ECFDF5' : '#18261F'};
               padding:2px 8px;border-radius:999px;
               font-size:11px;font-weight:700;white-space:nowrap;
-              box-shadow:0 2px 8px rgba(24,38,31,0.14);
+              box-shadow:0 2px 8px rgba(0,0,0,0.2);
             ">
-              <span style="width:7px;height:7px;border-radius:999px;background:#1B6B46;"></span>
+              <span style="width:7px;height:7px;border-radius:999px;background:#10B981;"></span>
               <span>${village.localName[language]}</span>
             </div>
           `,
@@ -415,10 +441,10 @@ export function CorridorMap({
 
         L.marker(village.coords, { icon: idleVillageIcon })
           .bindPopup(
-            `<div style="font-size:12px;color:#18261F;">
+            `<div style="font-size:12px;color:${popupInk};">
               <strong>Village ${village.name}</strong><br/>
               ${village.block} · Ready for farm-gate pooling
-              ${buildNavLinksHtml(village.coords, `Village ${village.name}, Odisha`)}
+              ${buildNavLinksHtml(village.coords, `Village ${village.name}, Odisha`, isDark)}
             </div>`,
             { className: 'backhaul-popup' }
           )
@@ -432,7 +458,7 @@ export function CorridorMap({
       const hasModerate = villageLoads.some((x) => x.load.urgency === 'moderate');
       const leadCrop = CROP_CATALOG[villageLoads[villageLoads.length - 1].load.cropId];
 
-      let ringColor = '#475569';
+      let ringColor = '#64748B';
       let badgeBg = '#334155';
       let ringClass = '';
       let riskShort = 'Dry';
@@ -471,7 +497,7 @@ export function CorridorMap({
               background:#FAF8F4;border:2.5px solid ${ringColor};
               display:flex;align-items:center;justify-content:center;
               font-size:16px;
-              box-shadow:0 4px 12px rgba(24,38,31,0.28);
+              box-shadow:0 4px 12px rgba(0,0,0,0.3);
             ">${leadCrop.emoji}</div>
             <div style="
               position:absolute;top:-14px;left:50%;transform:translateX(-50%);
@@ -479,7 +505,7 @@ export function CorridorMap({
               padding:2px 7px;border-radius:999px;
               font-size:10px;font-weight:800;white-space:nowrap;
               border:1.5px solid #FAF8F4;
-              box-shadow:0 3px 10px rgba(0,0,0,0.22);
+              box-shadow:0 3px 10px rgba(0,0,0,0.26);
             ">${village.localName[language]} · ${totalKg}kg · ${riskShort}</div>
           </div>
         `,
@@ -494,22 +520,27 @@ export function CorridorMap({
 
       L.marker(village.coords, { icon: haloMarkerIcon, zIndexOffset: 700 })
         .bindPopup(
-          `<div style="font-size:12px;line-height:1.45;color:#18261F;">
-            <strong style="color:${badgeBg};">Village ${village.name} Pickup</strong>
+          `<div style="font-size:12px;line-height:1.45;color:${popupInk};">
+            <strong style="color:${isDark ? '#FDE68A' : badgeBg};">Village ${village.name} Pickup</strong>
             <div style="margin-top:4px;">${breakdownHtml}</div>
-            ${buildNavLinksHtml(village.coords, `Village ${village.name}, Odisha`)}
+            ${buildNavLinksHtml(village.coords, `Village ${village.name}, Odisha`, isDark)}
           </div>`,
           { className: 'backhaul-popup' }
         )
         .addTo(layer);
     });
-  }, [trucks, selectedTruckId, language, mapStyle, onSelectTruck]);
+  }, [trucks, roadTracks, selectedTruckId, language, mapStyle, isDark, onSelectTruck]);
 
   const activeTrucks = trucks.filter((t) => t.pooledLoads.length > 0);
+  const pillSurface = isDark
+    ? 'border-emerald-400/20 bg-[#121E18]/92 text-[#ECFDF5]'
+    : 'border-[#1B6B46]/20 bg-[#FAF8F4]/94 text-[#18261F]';
 
   return (
     <main
-      className={`relative h-full w-full flex-1 overflow-hidden map-style-${mapStyle}`}
+      className={`relative h-full w-full flex-1 overflow-hidden map-style-${mapStyle} ${
+        isDark ? 'map-dark' : ''
+      }`}
     >
       {/* Full-bleed Leaflet Map Canvas */}
       <div ref={mapContainerRef} className="h-full w-full" />
@@ -523,7 +554,9 @@ export function CorridorMap({
         }`}
       >
         {/* Map Provider Switcher Pill: Google | Apple | Satellite */}
-        <div className="pointer-events-auto inline-flex w-fit items-center gap-0.5 rounded-xl border border-[#1B6B46]/20 bg-[#FAF8F4]/94 p-1 shadow-md backdrop-blur-md">
+        <div
+          className={`pointer-events-auto inline-flex w-fit items-center gap-0.5 rounded-xl border p-1 shadow-md backdrop-blur-md ${pillSurface}`}
+        >
           {MAP_STYLE_OPTIONS.map((opt) => {
             const active = mapStyle === opt.id;
             return (
@@ -534,6 +567,8 @@ export function CorridorMap({
                 className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition-all ${
                   active
                     ? 'bg-[#1B6B46] text-[#FAF8F4] shadow-xs'
+                    : isDark
+                    ? 'text-emerald-100/80 hover:bg-emerald-400/15'
                     : 'text-[#18261F] hover:bg-[#1B6B46]/10'
                 }`}
               >
@@ -548,11 +583,15 @@ export function CorridorMap({
 
         {/* Driver Accept Toggle Pill Card(s) */}
         {activeTrucks.length === 0 ? (
-          <div className="pointer-events-auto inline-flex w-fit items-center gap-2 rounded-2xl border border-[#1B6B46]/18 bg-[#FAF8F4]/92 px-3 py-1.5 shadow-md backdrop-blur-md">
+          <div
+            className={`pointer-events-auto inline-flex w-fit items-center gap-2 rounded-2xl border px-3 py-1.5 shadow-md backdrop-blur-md ${pillSurface}`}
+          >
             <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#D97706] animate-pulse" />
-            <div className="text-[11px] font-bold text-[#18261F]">
-              3 Empty Mini-Trucks Returning ·{' '}
-              <span className="text-[#1B6B46]">Odisha Corridor</span>
+            <div className="text-[11px] font-bold">
+              3 Empty Mini-Trucks ·{' '}
+              <span className={isDark ? 'text-emerald-400' : 'text-[#1B6B46]'}>
+                Real Road Tracks
+              </span>
             </div>
           </div>
         ) : (
@@ -560,16 +599,26 @@ export function CorridorMap({
             {activeTrucks.map((truck) => (
               <div
                 key={truck.id}
-                className="pointer-events-auto animate-card-pop rounded-2xl border border-[#1B6B46]/22 bg-[#FAF8F4]/95 p-2 shadow-[0_10px_26px_rgba(24,38,31,0.16)] backdrop-blur-md"
+                className={`pointer-events-auto animate-card-pop rounded-2xl border p-2 shadow-[0_10px_26px_rgba(0,0,0,0.22)] backdrop-blur-md ${pillSurface}`}
               >
                 <div className="mb-1.5 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <Truck className="h-3.5 w-3.5 shrink-0 text-[#1B6B46]" />
-                    <span className="truncate text-[11px] font-extrabold text-[#18261F]">
+                    <Truck
+                      className={`h-3.5 w-3.5 shrink-0 ${
+                        isDark ? 'text-emerald-400' : 'text-[#1B6B46]'
+                      }`}
+                    />
+                    <span className="truncate text-[11px] font-extrabold">
                       {truck.driverName} · {truck.name.split(' ')[0]}
                     </span>
                   </div>
-                  <span className="font-mono-num shrink-0 rounded-full bg-[#1B6B46]/12 px-2 py-0.5 text-[10px] font-extrabold text-[#1B6B46]">
+                  <span
+                    className={`font-mono-num shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                      isDark
+                        ? 'bg-emerald-400/18 text-emerald-300'
+                        : 'bg-[#1B6B46]/12 text-[#1B6B46]'
+                    }`}
+                  >
                     {truck.fillPercent}% · {truck.pooledLoads.length}{' '}
                     {truck.pooledLoads.length === 1 ? 'farm' : 'farms'}
                   </span>
@@ -601,12 +650,33 @@ export function CorridorMap({
         )}
       </div>
 
-      {/* Top-Right Desktop Controls: Desktop/Mobile Mode Switcher + Reset Demo */}
+      {/* Top-Right Desktop Controls: Dark Mode + Desktop/Mobile Toggle + Reset Demo */}
       {!isMobileLayout && (
         <div className="pointer-events-none absolute top-3.5 right-3.5 z-[1000] flex items-center gap-2">
+          {/* Dark / Light Mode Toggle */}
+          <button
+            type="button"
+            onClick={onToggleDark}
+            aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            className={`pointer-events-auto inline-flex h-[34px] cursor-pointer items-center gap-1.5 rounded-xl border px-2.5 text-[11.5px] font-extrabold shadow-md backdrop-blur-md transition-all active:scale-95 ${pillSurface} hover:border-[#1B6B46]`}
+          >
+            {isDark ? (
+              <>
+                <Sun className="h-3.5 w-3.5 text-amber-300" />
+                <span className="hidden xl:inline">Light</span>
+              </>
+            ) : (
+              <>
+                <Moon className="h-3.5 w-3.5 text-[#1B6B46]" />
+                <span className="hidden xl:inline">Dark</span>
+              </>
+            )}
+          </button>
+
           {/* Desktop / Mobile View Mode Toggle */}
           <div
-            className="pointer-events-auto inline-flex items-center gap-0.5 rounded-xl border border-[#1B6B46]/18 bg-[#FAF8F4]/94 p-1 shadow-md backdrop-blur-md"
+            className={`pointer-events-auto inline-flex items-center gap-0.5 rounded-xl border p-1 shadow-md backdrop-blur-md ${pillSurface}`}
             role="group"
             aria-label="Switch layout mode"
           >
@@ -615,7 +685,11 @@ export function CorridorMap({
               onClick={() => onViewModeChange('desktop')}
               className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-extrabold transition-all ${
                 viewMode === 'desktop'
-                  ? 'bg-[#18261F] text-[#FAF8F4] shadow-xs'
+                  ? isDark
+                    ? 'bg-emerald-500 text-[#0B1712] shadow-xs'
+                    : 'bg-[#18261F] text-[#FAF8F4] shadow-xs'
+                  : isDark
+                  ? 'text-emerald-200/70 hover:text-white'
                   : 'text-[#52635A] hover:text-[#18261F]'
               }`}
               title="Desktop Split View"
@@ -628,7 +702,11 @@ export function CorridorMap({
               onClick={() => onViewModeChange('mobile')}
               className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-extrabold transition-all ${
                 viewMode === 'mobile'
-                  ? 'bg-[#18261F] text-[#FAF8F4] shadow-xs'
+                  ? isDark
+                    ? 'bg-emerald-500 text-[#0B1712] shadow-xs'
+                    : 'bg-[#18261F] text-[#FAF8F4] shadow-xs'
+                  : isDark
+                  ? 'text-emerald-200/70 hover:text-white'
                   : 'text-[#52635A] hover:text-[#18261F]'
               }`}
               title="Mobile Mode"
@@ -641,16 +719,16 @@ export function CorridorMap({
           <button
             type="button"
             onClick={onResetDemo}
-            className="pointer-events-auto inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#18261F]/15 bg-[#FAF8F4]/95 px-3 py-2 text-[12px] font-extrabold text-[#18261F] shadow-md backdrop-blur-md transition-all hover:border-[#1B6B46] hover:bg-[#1B6B46] hover:text-[#FAF8F4] active:scale-95"
+            className={`pointer-events-auto inline-flex h-[34px] cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-[12px] font-extrabold shadow-md backdrop-blur-md transition-all hover:border-[#1B6B46] hover:bg-[#1B6B46] hover:text-[#FAF8F4] active:scale-95 ${pillSurface}`}
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            <span>Reset Demo</span>
+            <span>Reset</span>
           </button>
         </div>
       )}
 
       {/* Floating Bottom Frosted Glass Economics KPI Bar */}
-      <KPIBar kpis={kpis} compact={isMobileLayout} />
+      <KPIBar kpis={kpis} compact={isMobileLayout} isDark={isDark} />
     </main>
   );
 }

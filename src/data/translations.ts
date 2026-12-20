@@ -128,17 +128,22 @@ export interface UiStrings {
   driverConfirmed: string;
   detourLabel: string;
   fullLabel: string;
+  playMyVoice: string;
+  playingVoice: string;
+  hearSolution: string;
+  stopAudio: string;
+  recordedMicBadge: string;
 }
 
 export const UI_STRINGS: Record<LanguageCode, UiStrings> = {
   en: {
     botSubtitle: 'Bhubaneswar–Khordha Corridor · Live',
-    welcomeTitle: 'Namaskar! Send a voice note to book an empty returning truck.',
-    welcomeHint: 'Tap a preset below, hold the mic, or type e.g. "50 kg onion"',
+    welcomeTitle: 'Namaskar! Hold the mic to speak and book an empty returning truck.',
+    welcomeHint: 'Hold mic for real voice input, pick a preset, or type e.g. "50 kg onion"',
     quickVoiceHeader: 'Quick Voice Notes',
     inputPlaceholder: 'Type e.g. "50 kg onion" or "80 kg tomato Jatni"',
-    holdToSpeak: 'Hold to Speak',
-    listening: 'Listening… release to match',
+    holdToSpeak: 'Hold to Speak (Mic)',
+    listening: 'Recording Mic… release to send',
     voiceNoteLabel: 'Voice Note',
     matchedBadge: 'BACKHAUL MATCHED',
     pickupLabel: 'Pickup',
@@ -150,15 +155,20 @@ export const UI_STRINGS: Record<LanguageCode, UiStrings> = {
     driverConfirmed: 'Driver Confirmed',
     detourLabel: 'detour',
     fullLabel: 'full',
+    playMyVoice: 'Play Voice',
+    playingVoice: 'Playing…',
+    hearSolution: 'Hear Solution',
+    stopAudio: 'Stop',
+    recordedMicBadge: 'Mic',
   },
   hi: {
     botSubtitle: 'भुवनेश्वर–खोर्धा कॉरिडोर · लाइव',
-    welcomeTitle: 'नमस्कार! खाली लौटते ट्रक में फसल जोड़ने के लिए वॉइस नोट भेजें।',
-    welcomeHint: 'नीचे प्रीसेट चुनें, माइक दबाएँ, या लिखें "50 किलो प्याज"',
+    welcomeTitle: 'नमस्कार! खाली लौटते ट्रक में फसल जोड़ने के लिए माइक दबाकर बोलें।',
+    welcomeHint: 'माइक दबाकर बोलें, प्रीसेट चुनें, या लिखें "50 किलो प्याज"',
     quickVoiceHeader: 'त्वरित वॉइस नोट्स',
     inputPlaceholder: 'लिखें जैसे "50 किलो प्याज" या "80 किलो टमाटर जटनी"',
-    holdToSpeak: 'बोलने के लिए दबाएँ',
-    listening: 'सुन रहा है… छोड़ें',
+    holdToSpeak: 'बोलने के लिए दबाएँ (माइक)',
+    listening: 'माइक रिकॉर्डिंग… छोड़ें',
     voiceNoteLabel: 'वॉइस नोट',
     matchedBadge: 'ट्रक मैच हुआ',
     pickupLabel: 'पिकअप',
@@ -170,15 +180,20 @@ export const UI_STRINGS: Record<LanguageCode, UiStrings> = {
     driverConfirmed: 'ड्राइवर पक्का',
     detourLabel: 'मोड़',
     fullLabel: 'भरा',
+    playMyVoice: 'आवाज़ सुनें',
+    playingVoice: 'चल रहा…',
+    hearSolution: 'समाधान सुनें',
+    stopAudio: 'रोकें',
+    recordedMicBadge: 'माइक',
   },
   or: {
     botSubtitle: 'ଭୁବନେଶ୍ୱର–ଖୋର୍ଦ୍ଧା କରିଡର · ଲାଇଭ୍',
-    welcomeTitle: 'ନମସ୍କାର! ଖାଲି ଫେରୁଥିବା ଟ୍ରକ୍‌ରେ ଫସଲ ପଠାଇବାକୁ ଭଏସ୍ ନୋଟ୍ ଦିଅନ୍ତୁ।',
-    welcomeHint: 'ତଳେ ପ୍ରିସେଟ୍ ଚୟନ କରନ୍ତୁ, ମାଇକ୍ ଦବାନ୍ତୁ, କିମ୍ବା ଲେଖନ୍ତୁ "50 kg onion"',
+    welcomeTitle: 'ନମସ୍କାର! ଖାଲି ଫେରୁଥିବା ଟ୍ରକ୍‌ରେ ଫସଲ ପଠାଇବାକୁ ମାଇକ୍ ଦବାଇ କୁହନ୍ତୁ।',
+    welcomeHint: 'ମାଇକ୍ ଦବାଇ କୁହନ୍ତୁ, ପ୍ରିସେଟ୍ ଚୟନ କରନ୍ତୁ, କିମ୍ବା ଲେଖନ୍ତୁ "50 kg onion"',
     quickVoiceHeader: 'ଦ୍ରୁତ ଭଏସ୍ ନୋଟ୍',
     inputPlaceholder: 'ଲେଖନ୍ତୁ "50 kg onion" କିମ୍ବା "୬୦ କେଜି ଟମାଟୋ"',
-    holdToSpeak: 'କହିବାକୁ ଦବାଇ ରଖନ୍ତୁ',
-    listening: 'ଶୁଣୁଛି… ଛାଡ଼ନ୍ତୁ',
+    holdToSpeak: 'କହିବାକୁ ଦବାଇ ରଖନ୍ତୁ (ମାଇକ୍)',
+    listening: 'ମାଇକ୍ ରେକର୍ଡିଂ… ଛାଡ଼ନ୍ତୁ',
     voiceNoteLabel: 'ଭଏସ୍ ନୋଟ୍',
     matchedBadge: 'ଟ୍ରକ୍ ମିଳିଲା',
     pickupLabel: 'ପିକଅପ୍',
@@ -190,5 +205,10 @@ export const UI_STRINGS: Record<LanguageCode, UiStrings> = {
     driverConfirmed: 'ଡ୍ରାଇଭର ନିଶ୍ଚିତ',
     detourLabel: 'ବାଟ ବୁଲା',
     fullLabel: 'ପୂର୍ଣ୍ଣ',
+    playMyVoice: 'ସ୍ୱର ଶୁଣନ୍ତୁ',
+    playingVoice: 'ଚାଲୁଛି…',
+    hearSolution: 'ଉତ୍ତର ଶୁଣନ୍ତୁ',
+    stopAudio: 'ବନ୍ଦ',
+    recordedMicBadge: 'ମାଇକ୍',
   },
 };

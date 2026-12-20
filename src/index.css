@@ -44,6 +44,11 @@
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
+.dark-theme .chat-scroller {
+  --scrollbar-thumb: rgba(52, 211, 153, 0.35);
+  --scrollbar-track: rgba(255, 255, 255, 0.04);
+}
+
 @supports not (scrollbar-color: auto) {
   .chat-scroller {
     scrollbar-width: auto;
@@ -67,14 +72,24 @@
   background-size: 18px 18px;
 }
 
-/* Leaflet Sunlit Daylight Adjustments */
+.wa-paper-bg-dark {
+  background-color: #0E1713;
+  background-image: radial-gradient(rgba(52, 211, 153, 0.07) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+/* Leaflet Map Tile Styling (Light & Dark Modes) */
 .leaflet-container {
   background: #EDE9DF !important;
   font-family: 'DM Sans', system-ui, sans-serif !important;
 }
 
+.map-dark .leaflet-container {
+  background: #0B120F !important;
+}
+
 .map-style-google .leaflet-tile-pane {
-  filter: saturate(0.95) contrast(1.02);
+  filter: saturate(0.96) contrast(1.02);
 }
 
 .map-style-apple .leaflet-tile-pane {
@@ -85,11 +100,24 @@
   filter: contrast(1.06) saturate(1.08);
 }
 
+/* Dark Mode map tiles for Google & Apple (Satellite stays full natural color!) */
+.map-dark.map-style-google .leaflet-tile-pane {
+  filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(92%) saturate(85%);
+}
+
+.map-dark.map-style-apple .leaflet-tile-pane {
+  filter: invert(100%) hue-rotate(185deg) brightness(90%) contrast(95%) saturate(90%);
+}
+
+.map-dark.map-style-satellite .leaflet-tile-pane {
+  filter: brightness(0.92) contrast(1.1) saturate(1.08);
+}
+
 .leaflet-control-zoom {
-  border: 1px solid rgba(27, 107, 70, 0.16) !important;
+  border: 1px solid rgba(27, 107, 70, 0.18) !important;
   border-radius: 12px !important;
   overflow: hidden;
-  box-shadow: 0 4px 16px rgba(24, 38, 31, 0.1) !important;
+  box-shadow: 0 4px 16px rgba(24, 38, 31, 0.14) !important;
 }
 
 .leaflet-control-zoom a {
@@ -99,7 +127,13 @@
   height: 32px !important;
   line-height: 32px !important;
   font-weight: 700 !important;
-  border-color: rgba(27, 107, 70, 0.12) !important;
+  border-color: rgba(27, 107, 70, 0.14) !important;
+}
+
+.map-dark .leaflet-control-zoom a {
+  background-color: rgba(20, 32, 26, 0.94) !important;
+  color: #ECFDF5 !important;
+  border-color: rgba(52, 211, 153, 0.18) !important;
 }
 
 .leaflet-control-zoom a:hover {
@@ -108,12 +142,21 @@
 }
 
 .leaflet-control-attribution {
-  background: rgba(250, 248, 244, 0.72) !important;
+  background: rgba(250, 248, 244, 0.74) !important;
   backdrop-filter: blur(4px);
   font-size: 10px !important;
   color: #52635A !important;
   padding: 1px 6px !important;
   border-top-left-radius: 8px;
+}
+
+.map-dark .leaflet-control-attribution {
+  background: rgba(15, 24, 19, 0.8) !important;
+  color: #9CAFA5 !important;
+}
+
+.map-dark .leaflet-control-attribution a {
+  color: #6EE7B7 !important;
 }
 
 /* Animated Backhaul Vector Dashes */
@@ -214,10 +257,20 @@
   backdrop-filter: blur(8px);
   border: 1px solid rgba(27, 107, 70, 0.18);
   border-radius: 14px;
-  box-shadow: 0 10px 28px rgba(24, 38, 31, 0.14);
+  box-shadow: 0 10px 28px rgba(24, 38, 31, 0.16);
   padding: 2px;
 }
 
 .backhaul-popup .leaflet-popup-tip {
   background: rgba(250, 248, 244, 0.96);
+}
+
+.map-dark .backhaul-popup .leaflet-popup-content-wrapper {
+  background: rgba(19, 31, 25, 0.96);
+  border-color: rgba(52, 211, 153, 0.24);
+  color: #ECFDF5;
+}
+
+.map-dark .backhaul-popup .leaflet-popup-tip {
+  background: rgba(19, 31, 25, 0.96);
 }
