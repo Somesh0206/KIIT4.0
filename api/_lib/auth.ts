@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import type { VercelRequest } from '@vercel/node';
 
 const DEFAULT_ADMIN_USERNAME = 'admin';
-const DEFAULT_ADMIN_PASSWORD = 'backhaul@admin2026';
+const DEFAULT_ADMIN_PASSWORD = 'admin';
 const TOKEN_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 function getAdminUsername(): string {
