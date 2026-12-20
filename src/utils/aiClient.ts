@@ -36,7 +36,13 @@ function localFallbackAI(
     /\b(how|what|which|when|where|why|can|cost|price|rate|fare|spoil|heat|fresh|cold|available|trucks?|help|explain|compare|कितना|कैसे|कौन|कब|କେତେ|କିପରି|କେଉଁ)\b/i.test(
       q
     );
+  const isPriceQuestion =
+    /\b(how much|cost|price|rate|fare|money|rupee|save|savings|split|auto|किराया|कितना|ଭଡ଼ା|କେତେ)\b/i.test(
+      q
+    );
   const isExplicitBook =
+    !isPriceQuestion &&
+    !q.includes('?') &&
     /\b(book|send|ship|pickup|pick up|pool|dispatch|ready|load|बुक|भेज|ପଠାଇ|ବୁକ୍)\b/i.test(
       q
     );
@@ -48,13 +54,7 @@ function localFallbackAI(
     RURAL_VILLAGES[0];
   const available = trucks.filter((t) => t.maxCapacityKg - t.currentLoadKg > 20);
 
-  if (
-    isQuestion &&
-    !isExplicitBook &&
-    /\b(cost|price|rate|fare|money|rupee|save|savings|split|auto|किराया|कितना|ଭଡ଼ା|କେତେ)\b/i.test(
-      q
-    )
-  ) {
+  if (isPriceQuestion && (isQuestion || !/\bbook\b/i.test(q))) {
     const solo = calculateSoloAutoFare(
       village.coords,
       MANDI_HUBS[0].coords,

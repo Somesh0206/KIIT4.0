@@ -210,7 +210,14 @@ function solveWithDomainAI(
       q
     );
 
+  const isPriceQuestion =
+    /\b(how much|cost|price|rate|fare|money|rupee|save|savings|split|cheap|auto|किराया|दाम|कितना|ଭଡ଼ା|କେତେ)\b/i.test(
+      q
+    );
+
   const isExplicitBooking =
+    !isPriceQuestion &&
+    !q.includes('?') &&
     /\b(book|send|ship|pickup|pick up|pool|dispatch|ready|load|schedule|बुक|भेज|पिकअप|ପଠାଇ|ବୁକ୍)\b/i.test(
       q
     );
@@ -219,13 +226,7 @@ function solveWithDomainAI(
   const bestTruck = availableTrucks[0] ?? trucks[0];
 
   // 1. Price / Fare Quote Question
-  if (
-    isQuestion &&
-    !isExplicitBooking &&
-    /\b(cost|price|rate|fare|money|rupee|save|savings|split|cheap|auto|किराया|दाम|कितना|ଭଡ଼ା|କେତେ)\b/i.test(
-      q
-    )
-  ) {
+  if (isPriceQuestion && (isQuestion || !/\bbook\b/i.test(q))) {
     const wt = details.weightKg ?? 60;
     const itemName = details.crop?.name ?? 'produce';
     const soloEstimate = Math.round(480 + wt * 0.45);
