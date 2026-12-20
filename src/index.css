@@ -16,6 +16,7 @@
   body,
   #root {
     height: 100%;
+    height: 100dvh;
     width: 100%;
     margin: 0;
     padding: 0;
@@ -72,8 +73,16 @@
   font-family: 'DM Sans', system-ui, sans-serif !important;
 }
 
-.leaflet-tile-pane {
-  filter: saturate(0.88) contrast(1.02) brightness(1.01);
+.map-style-google .leaflet-tile-pane {
+  filter: saturate(0.95) contrast(1.02);
+}
+
+.map-style-apple .leaflet-tile-pane {
+  filter: saturate(1.12) brightness(1.03) hue-rotate(-6deg) contrast(0.98);
+}
+
+.map-style-satellite .leaflet-tile-pane {
+  filter: contrast(1.06) saturate(1.08);
 }
 
 .leaflet-control-zoom {

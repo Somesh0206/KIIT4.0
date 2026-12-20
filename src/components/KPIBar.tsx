@@ -4,6 +4,7 @@ import type { CorridorKPIs } from '../utils/matchingEngine';
 
 interface KPIBarProps {
   kpis: CorridorKPIs;
+  compact?: boolean;
 }
 
 function useAnimatedValue(target: number, durationMs = 450, decimals = 0): number {
@@ -24,7 +25,6 @@ function useAnimatedValue(target: number, durationMs = 450, decimals = 0): numbe
     const tick = (now: number) => {
       const elapsed = now - startTime;
       const t = Math.min(1, elapsed / durationMs);
-      // easeOutCubic
       const eased = 1 - Math.pow(1 - t, 3);
       const current = startVal + diff * eased;
       const rounded =
@@ -47,19 +47,60 @@ function useAnimatedValue(target: number, durationMs = 450, decimals = 0): numbe
   return display;
 }
 
-export function KPIBar({ kpis }: KPIBarProps) {
+export function KPIBar({ kpis, compact = false }: KPIBarProps) {
   const animatedWeight = useAnimatedValue(kpis.totalPooledWeightKg, 480, 0);
   const animatedSavedPct = useAnimatedValue(kpis.avgCostSavedPercent, 520, 0);
   const animatedKmSaved = useAnimatedValue(kpis.emptyBackhaulKmSaved, 520, 1);
 
   const isActive = kpis.totalLoadsCount > 0;
 
+  if (compact) {
+    return (
+      <div
+        className="pointer-events-auto absolute bottom-2.5 left-1/2 z-[1000] -translate-x-1/2 w-[calc(100%-20px)] max-w-[400px]"
+        aria-label="Live Corridor Economics"
+      >
+        <div className="grid grid-cols-3 divide-x divide-[#1B6B46]/15 rounded-2xl border border-[#1B6B46]/22 bg-[#FAF8F4]/92 px-2 py-2 shadow-[0_10px_28px_rgba(24,38,31,0.18)] backdrop-blur-md">
+          <div className="px-1.5 text-center">
+            <div className="text-[9px] font-bold uppercase tracking-wide text-[#52635A]">
+              Pooled Wt
+            </div>
+            <div className="font-mono-num text-[14px] font-extrabold text-[#18261F]">
+              {animatedWeight} <span className="text-[10px] font-semibold">kg</span>
+            </div>
+          </div>
+          <div className="px-1.5 text-center">
+            <div className="text-[9px] font-bold uppercase tracking-wide text-[#52635A]">
+              Cost Saved
+            </div>
+            <div
+              className={`font-mono-num text-[14px] font-extrabold ${
+                isActive ? 'text-[#1B6B46]' : 'text-[#18261F]'
+              }`}
+            >
+              {animatedSavedPct}%
+            </div>
+          </div>
+          <div className="px-1.5 text-center">
+            <div className="text-[9px] font-bold uppercase tracking-wide text-[#52635A]">
+              Empty Km
+            </div>
+            <div className="font-mono-num text-[14px] font-extrabold text-[#18261F]">
+              {animatedKmSaved.toFixed(1)}{' '}
+              <span className="text-[10px] font-semibold">km</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
-      className="pointer-events-auto absolute bottom-3.5 left-1/2 z-[1000] -translate-x-1/2 w-[min(92%,660px)]"
+      className="pointer-events-auto absolute bottom-3.5 left-1/2 z-[1000] -translate-x-1/2 w-[min(92%,650px)]"
       aria-label="Live Corridor Economics"
     >
-      <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#1B6B46]/20 bg-[#FAF8F4]/88 px-4 py-2.5 shadow-[0_12px_32px_rgba(24,38,31,0.14)] backdrop-blur-md">
+      <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#1B6B46]/22 bg-[#FAF8F4]/90 px-4 py-2.5 shadow-[0_12px_32px_rgba(24,38,31,0.16)] backdrop-blur-md">
         {/* Metric 1: Pooled Weight */}
         <div className="flex flex-1 items-center gap-2.5 min-w-0">
           <div

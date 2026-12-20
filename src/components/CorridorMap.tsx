@@ -1,6 +1,15 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
-import { CheckCircle2, RotateCcw, Truck } from 'lucide-react';
+import {
+  CheckCircle2,
+  Compass,
+  Map as MapIcon,
+  Monitor,
+  RotateCcw,
+  Satellite,
+  Smartphone,
+  Truck,
+} from 'lucide-react';
 import {
   CROP_CATALOG,
   MANDI_HUBS,
@@ -12,15 +21,58 @@ import {
 } from '../utils/matchingEngine';
 import { KPIBar } from './KPIBar';
 
+export type MapStyleId = 'google' | 'apple' | 'satellite';
+export type ViewMode = 'desktop' | 'mobile';
+
 interface CorridorMapProps {
   trucks: BackhaulTruck[];
   kpis: CorridorKPIs;
   language: LanguageCode;
+  mapStyle: MapStyleId;
+  onMapStyleChange: (style: MapStyleId) => void;
+  viewMode: ViewMode;
+  onViewModeChange: (mode: ViewMode) => void;
   selectedTruckId: string | null;
   onSelectTruck: (truckId: string) => void;
   onToggleDriverAccept: (truckId: string) => void;
   onResetDemo: () => void;
+  isMobileLayout?: boolean;
 }
+
+const TILE_CONFIGS: Record<
+  MapStyleId,
+  {
+    url: string;
+    subdomains: string[] | string;
+    attribution: string;
+    maxZoom: number;
+  }
+> = {
+  google: {
+    url: 'https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
+    subdomains: ['0', '1', '2', '3'],
+    attribution: '&copy; Google Maps',
+    maxZoom: 19,
+  },
+  apple: {
+    url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+    subdomains: 'abcd',
+    attribution: 'Apple Maps Style &copy; CARTO &copy; OSM',
+    maxZoom: 19,
+  },
+  satellite: {
+    url: 'https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',
+    subdomains: ['0', '1', '2', '3'],
+    attribution: '&copy; Google Satellite Hybrid',
+    maxZoom: 19,
+  },
+};
+
+const MAP_STYLE_OPTIONS: { id: MapStyleId; label: string }[] = [
+  { id: 'google', label: 'Google' },
+  { id: 'apple', label: 'Apple' },
+  { id: 'satellite', label: 'Satellite' },
+];
 
 /**
  * Generates a smooth organic curve through waypoints using quadratic midpoint
@@ -60,17 +112,36 @@ function getMidpoint(points: Coordinates[]): Coordinates {
   return points[Math.floor(points.length / 2)];
 }
 
+function buildNavLinksHtml(coords: Coordinates, label: string): string {
+  const [lat, lng] = coords;
+  const gUrl = `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
+  const aUrl = `https://maps.apple.com/?ll=${lat},${lng}&q=${encodeURIComponent(label)}`;
+  return `
+    <div style="margin-top:6px;padding-top:5px;border-top:1px solid rgba(27,107,70,0.14);display:flex;gap:8px;font-size:11px;font-weight:700;">
+      <a href="${gUrl}" target="_blank" rel="noopener noreferrer" style="color:#1B6B46;text-decoration:none;">Google Maps ↗</a>
+      <span style="color:#94A3B8;">·</span>
+      <a href="${aUrl}" target="_blank" rel="noopener noreferrer" style="color:#B45309;text-decoration:none;">Apple Maps ↗</a>
+    </div>
+  `;
+}
+
 export function CorridorMap({
   trucks,
   kpis,
   language,
+  mapStyle,
+  onMapStyleChange,
+  viewMode,
+  onViewModeChange,
   selectedTruckId,
   onSelectTruck,
   onToggleDriverAccept,
   onResetDemo,
+  isMobileLayout = false,
 }: CorridorMapProps) {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
+  const tileLayerRef = useRef<L.TileLayer | null>(null);
   const dynamicLayerRef = useRef<L.LayerGroup | null>(null);
 
   // Initialize Leaflet map once
@@ -84,20 +155,18 @@ export function CorridorMap({
       attributionControl: true,
     });
 
-    // Clean sunlit daylight map tiles (CartoDB Voyager with OSM clarity)
-    L.tileLayer(
-      'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-      {
-        attribution: '&copy; OpenStreetMap &copy; CARTO',
-        subdomains: 'abcd',
-        maxZoom: 18,
-      }
-    ).addTo(map);
+    const initialCfg = TILE_CONFIGS[mapStyle];
+    const tileLayer = L.tileLayer(initialCfg.url, {
+      attribution: initialCfg.attribution,
+      subdomains: initialCfg.subdomains,
+      maxZoom: initialCfg.maxZoom,
+    }).addTo(map);
 
     L.control.zoom({ position: 'bottomright' }).addTo(map);
 
     const dynamicLayer = L.layerGroup().addTo(map);
     mapRef.current = map;
+    tileLayerRef.current = tileLayer;
     dynamicLayerRef.current = dynamicLayer;
 
     // Fit corridor cleanly with margins for top pills & bottom glass KPI bar
@@ -107,31 +176,56 @@ export function CorridorMap({
       [20.0485, 85.792],
     ];
     map.fitBounds(L.latLngBounds(allPoints), {
-      paddingTopLeft: [46, 68],
-      paddingBottomRight: [46, 92],
+      paddingTopLeft: isMobileLayout ? [24, 96] : [46, 68],
+      paddingBottomRight: isMobileLayout ? [24, 92] : [46, 92],
       maxZoom: 12,
     });
 
-    const handleResize = () => {
-      map.invalidateSize();
-    };
-    window.addEventListener('resize', handleResize);
+    // Keep Leaflet sized properly across viewport / mode / tab changes
+    const observer = new ResizeObserver(() => {
+      map.invalidateSize({ animate: false });
+    });
+    observer.observe(mapContainerRef.current);
 
     return () => {
-      window.removeEventListener('resize', handleResize);
+      observer.disconnect();
       map.remove();
       mapRef.current = null;
+      tileLayerRef.current = null;
       dynamicLayerRef.current = null;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Re-render routes, village spoilage halos, and hub markers whenever trucks update
+  // Swap map tile provider cleanly whenever mapStyle changes (Google / Apple / Satellite)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    if (tileLayerRef.current) {
+      map.removeLayer(tileLayerRef.current);
+    }
+
+    const cfg = TILE_CONFIGS[mapStyle];
+    const nextLayer = L.tileLayer(cfg.url, {
+      attribution: cfg.attribution,
+      subdomains: cfg.subdomains,
+      maxZoom: cfg.maxZoom,
+    });
+    nextLayer.addTo(map);
+    nextLayer.bringToBack();
+    tileLayerRef.current = nextLayer;
+  }, [mapStyle]);
+
+  // Re-render routes, village spoilage halos, and hub markers whenever trucks or mapStyle update
   useEffect(() => {
     const map = mapRef.current;
     const layer = dynamicLayerRef.current;
     if (!map || !layer) return;
 
     layer.clearLayers();
+
+    const isSat = mapStyle === 'satellite';
 
     // 1. Render Truck Backhaul Vectors (Empty Dashed Amber vs Matched Glowing Emerald)
     trucks.forEach((truck) => {
@@ -144,9 +238,9 @@ export function CorridorMap({
       if (!isMatched) {
         // Unmatched returning empty truck: dashed muted-amber path
         L.polyline(pathCoords, {
-          color: '#D97706',
-          weight: isSelected ? 4 : 3,
-          opacity: 0.65,
+          color: isSat ? '#FBBF24' : '#D97706',
+          weight: isSelected ? 4.2 : 3.2,
+          opacity: isSat ? 0.9 : 0.72,
           dashArray: '8 9',
           lineCap: 'round',
           className: 'empty-backhaul-path',
@@ -156,17 +250,17 @@ export function CorridorMap({
         const mid = getMidpoint(pathCoords);
         const emptyIcon = L.divIcon({
           className: '',
-          iconSize: [148, 26],
-          iconAnchor: [74, 13],
+          iconSize: [142, 26],
+          iconAnchor: [71, 13],
           html: `
             <div style="
               display:inline-flex;align-items:center;gap:5px;
-              background:rgba(250,248,244,0.92);
-              border:1px dashed rgba(217,119,6,0.65);
+              background:rgba(250,248,244,0.94);
+              border:1.5px dashed rgba(217,119,6,0.75);
               color:#92400E;
               padding:3px 9px;border-radius:999px;
               font-size:10.5px;font-weight:700;white-space:nowrap;
-              box-shadow:0 3px 10px rgba(24,38,31,0.08);
+              box-shadow:0 3px 10px rgba(24,38,31,0.14);
             ">
               <span style="width:6px;height:6px;border-radius:999px;background:#D97706;"></span>
               <span>Empty · ${truck.name.split(' ')[0]}</span>
@@ -181,35 +275,33 @@ export function CorridorMap({
               <strong style="color:#B45309;">${truck.name} (${truck.plateNumber})</strong><br/>
               Empty return: ${truck.originName} → ${truck.destinationName}<br/>
               Free capacity: <strong>${truck.maxCapacityKg} kg</strong>
+              ${buildNavLinksHtml(truck.destinationCoords, truck.destinationName)}
             </div>`,
             { className: 'backhaul-popup' }
           )
           .addTo(layer);
       } else {
-        // Matched pooled truck: glowing emerald route!
-        // Outer soft emerald glow
+        // Matched pooled truck: glowing emerald route
         L.polyline(pathCoords, {
-          color: truck.driverAccepted ? '#10B981' : '#34D399',
-          weight: isSelected ? 14 : 11,
-          opacity: isSelected ? 0.34 : 0.24,
+          color: isSat ? '#6EE7B7' : truck.driverAccepted ? '#10B981' : '#34D399',
+          weight: isSelected ? 15 : 12,
+          opacity: isSat ? 0.42 : isSelected ? 0.34 : 0.26,
           lineCap: 'round',
           lineJoin: 'round',
         }).addTo(layer);
 
-        // Solid Harvest Green main corridor
         L.polyline(pathCoords, {
-          color: '#1B6B46',
-          weight: isSelected ? 5.5 : 4.5,
-          opacity: 0.96,
+          color: isSat ? '#10B981' : '#1B6B46',
+          weight: isSelected ? 5.5 : 4.6,
+          opacity: 0.98,
           lineCap: 'round',
           lineJoin: 'round',
         }).addTo(layer);
 
-        // Subtle animated flow dots along the emerald route
         L.polyline(pathCoords, {
           color: '#ECFDF5',
-          weight: 2,
-          opacity: 0.78,
+          weight: 2.2,
+          opacity: 0.85,
           dashArray: '4 16',
           lineCap: 'round',
           className: 'emerald-flow-path',
@@ -220,8 +312,8 @@ export function CorridorMap({
         const badgeBg = truck.driverAccepted ? '#134E33' : '#1B6B46';
         const routePillIcon = L.divIcon({
           className: '',
-          iconSize: [215, 32],
-          iconAnchor: [107, 16],
+          iconSize: [210, 32],
+          iconAnchor: [105, 16],
           html: `
             <div style="
               display:inline-flex;align-items:center;gap:6px;
@@ -230,7 +322,7 @@ export function CorridorMap({
               border:2px solid #FAF8F4;
               padding:4px 10px;border-radius:999px;
               font-size:11px;font-weight:800;white-space:nowrap;
-              box-shadow:0 8px 20px rgba(27,107,70,0.34);
+              box-shadow:0 8px 20px rgba(27,107,70,0.38);
             ">
               <span>${truck.driverAccepted ? '✓' : '🚛'}</span>
               <span>+${truck.detourKm} km detour</span>
@@ -248,6 +340,7 @@ export function CorridorMap({
               Driver: <strong>${truck.driverName}</strong> (${truck.driverAccepted ? 'Confirmed ✓' : 'Awaiting tap'})<br/>
               Pooled: <strong>${truck.currentLoadKg} / ${truck.maxCapacityKg} kg (${truck.fillPercent}%)</strong><br/>
               Extra Return Earnings: <strong style="color:#1B6B46;">+₹${truck.driverExtraEarnings}</strong>
+              ${buildNavLinksHtml(truck.destinationCoords, truck.destinationName)}
             </div>`,
             { className: 'backhaul-popup' }
           )
@@ -269,7 +362,7 @@ export function CorridorMap({
             border:2px solid ${isCold ? '#38BDF8' : '#D97706'};
             padding:4px 10px;border-radius:12px;
             font-size:11px;font-weight:800;white-space:nowrap;
-            box-shadow:0 6px 18px rgba(24,38,31,0.24);
+            box-shadow:0 6px 18px rgba(24,38,31,0.28);
           ">
             <span>${isCold ? '❄️' : '🏛️'}</span>
             <span>${hub.shortName}</span>
@@ -282,6 +375,7 @@ export function CorridorMap({
           `<div style="font-size:12px;color:#18261F;">
             <strong>${hub.name}</strong><br/>
             Type: ${isCold ? 'Cold-Storage & Block Mandi' : 'District Wholesale Mandi'}
+            ${buildNavLinksHtml(hub.coords, hub.name)}
           </div>`,
           { className: 'backhaul-popup' }
         )
@@ -299,7 +393,6 @@ export function CorridorMap({
       );
 
       if (villageLoads.length === 0) {
-        // Quiet unbooked rural village pin
         const idleVillageIcon = L.divIcon({
           className: '',
           iconSize: [110, 26],
@@ -307,12 +400,12 @@ export function CorridorMap({
           html: `
             <div style="
               display:inline-flex;align-items:center;gap:5px;
-              background:rgba(250,248,244,0.92);
-              border:1.5px solid rgba(24,38,31,0.22);
+              background:rgba(250,248,244,0.95);
+              border:1.5px solid rgba(24,38,31,0.26);
               color:#18261F;
               padding:2px 8px;border-radius:999px;
               font-size:11px;font-weight:700;white-space:nowrap;
-              box-shadow:0 2px 8px rgba(24,38,31,0.08);
+              box-shadow:0 2px 8px rgba(24,38,31,0.14);
             ">
               <span style="width:7px;height:7px;border-radius:999px;background:#1B6B46;"></span>
               <span>${village.localName[language]}</span>
@@ -325,6 +418,7 @@ export function CorridorMap({
             `<div style="font-size:12px;color:#18261F;">
               <strong>Village ${village.name}</strong><br/>
               ${village.block} · Ready for farm-gate pooling
+              ${buildNavLinksHtml(village.coords, `Village ${village.name}, Odisha`)}
             </div>`,
             { className: 'backhaul-popup' }
           )
@@ -332,14 +426,13 @@ export function CorridorMap({
         return;
       }
 
-      // Highest urgency load determines the Spoilage Countdown Halo color!
       const totalKg = villageLoads.reduce((s, x) => s + x.load.weightKg, 0);
       const allConfirmed = villageLoads.every((x) => x.driverAccepted);
       const hasCritical = villageLoads.some((x) => x.load.urgency === 'critical');
       const hasModerate = villageLoads.some((x) => x.load.urgency === 'moderate');
       const leadCrop = CROP_CATALOG[villageLoads[villageLoads.length - 1].load.cropId];
 
-      let ringColor = '#475569'; // steady slate-blue for dry grain
+      let ringColor = '#475569';
       let badgeBg = '#334155';
       let ringClass = '';
       let riskShort = 'Dry';
@@ -370,7 +463,7 @@ export function CorridorMap({
             <div class="${ringClass}" style="
               position:absolute;inset:4px;border-radius:999px;
               border:3px solid ${ringColor};
-              background:${ringColor}24;
+              background:${ringColor}28;
             "></div>
             <div style="
               position:relative;z-index:2;
@@ -378,7 +471,7 @@ export function CorridorMap({
               background:#FAF8F4;border:2.5px solid ${ringColor};
               display:flex;align-items:center;justify-content:center;
               font-size:16px;
-              box-shadow:0 4px 12px rgba(24,38,31,0.22);
+              box-shadow:0 4px 12px rgba(24,38,31,0.28);
             ">${leadCrop.emoji}</div>
             <div style="
               position:absolute;top:-14px;left:50%;transform:translateX(-50%);
@@ -386,7 +479,7 @@ export function CorridorMap({
               padding:2px 7px;border-radius:999px;
               font-size:10px;font-weight:800;white-space:nowrap;
               border:1.5px solid #FAF8F4;
-              box-shadow:0 3px 10px rgba(0,0,0,0.18);
+              box-shadow:0 3px 10px rgba(0,0,0,0.22);
             ">${village.localName[language]} · ${totalKg}kg · ${riskShort}</div>
           </div>
         `,
@@ -404,103 +497,160 @@ export function CorridorMap({
           `<div style="font-size:12px;line-height:1.45;color:#18261F;">
             <strong style="color:${badgeBg};">Village ${village.name} Pickup</strong>
             <div style="margin-top:4px;">${breakdownHtml}</div>
+            ${buildNavLinksHtml(village.coords, `Village ${village.name}, Odisha`)}
           </div>`,
           { className: 'backhaul-popup' }
         )
         .addTo(layer);
     });
-  }, [trucks, selectedTruckId, language, onSelectTruck]);
+  }, [trucks, selectedTruckId, language, mapStyle, onSelectTruck]);
 
   const activeTrucks = trucks.filter((t) => t.pooledLoads.length > 0);
 
   return (
-    <main className="relative h-full w-full flex-1 overflow-hidden">
+    <main
+      className={`relative h-full w-full flex-1 overflow-hidden map-style-${mapStyle}`}
+    >
       {/* Full-bleed Leaflet Map Canvas */}
       <div ref={mapContainerRef} className="h-full w-full" />
 
-      {/* Top-Left Lightweight Driver Accept Toggle Pill Card(s) */}
-      <div className="pointer-events-none absolute top-3.5 left-3.5 z-[1000] flex max-w-[340px] flex-col gap-2">
+      {/* Top-Left: Map Layer Switcher (Google / Apple / Satellite) + Driver Accept Pill Cards */}
+      <div
+        className={`pointer-events-none absolute z-[1000] flex flex-col gap-2 ${
+          isMobileLayout
+            ? 'top-2.5 left-2.5 right-2.5'
+            : 'top-3.5 left-3.5 max-w-[345px]'
+        }`}
+      >
+        {/* Map Provider Switcher Pill: Google | Apple | Satellite */}
+        <div className="pointer-events-auto inline-flex w-fit items-center gap-0.5 rounded-xl border border-[#1B6B46]/20 bg-[#FAF8F4]/94 p-1 shadow-md backdrop-blur-md">
+          {MAP_STYLE_OPTIONS.map((opt) => {
+            const active = mapStyle === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => onMapStyleChange(opt.id)}
+                className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition-all ${
+                  active
+                    ? 'bg-[#1B6B46] text-[#FAF8F4] shadow-xs'
+                    : 'text-[#18261F] hover:bg-[#1B6B46]/10'
+                }`}
+              >
+                {opt.id === 'google' && <MapIcon className="h-3 w-3" />}
+                {opt.id === 'apple' && <Compass className="h-3 w-3" />}
+                {opt.id === 'satellite' && <Satellite className="h-3 w-3" />}
+                <span>{opt.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Driver Accept Toggle Pill Card(s) */}
         {activeTrucks.length === 0 ? (
-          <div className="pointer-events-auto inline-flex items-center gap-2 rounded-2xl border border-[#1B6B46]/18 bg-[#FAF8F4]/92 px-3.5 py-2 shadow-md backdrop-blur-md">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#D97706] animate-pulse" />
-            <div className="text-[11.5px] font-bold text-[#18261F]">
+          <div className="pointer-events-auto inline-flex w-fit items-center gap-2 rounded-2xl border border-[#1B6B46]/18 bg-[#FAF8F4]/92 px-3 py-1.5 shadow-md backdrop-blur-md">
+            <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#D97706] animate-pulse" />
+            <div className="text-[11px] font-bold text-[#18261F]">
               3 Empty Mini-Trucks Returning ·{' '}
-              <span className="text-[#1B6B46]">NH-16 / NH-316 Odisha</span>
+              <span className="text-[#1B6B46]">Odisha Corridor</span>
             </div>
           </div>
         ) : (
-          activeTrucks.map((truck) => (
-            <div
-              key={truck.id}
-              className="pointer-events-auto animate-card-pop rounded-2xl border border-[#1B6B46]/22 bg-[#FAF8F4]/94 p-2.5 shadow-[0_10px_26px_rgba(24,38,31,0.14)] backdrop-blur-md"
-            >
-              <div className="mb-1.5 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <Truck className="h-3.5 w-3.5 shrink-0 text-[#1B6B46]" />
-                  <span className="truncate text-[11.5px] font-extrabold text-[#18261F]">
-                    {truck.driverName} · {truck.name.split(' ')[0]}
+          <div className="flex flex-col gap-1.5 max-h-[220px] overflow-y-auto chat-scroller pr-0.5">
+            {activeTrucks.map((truck) => (
+              <div
+                key={truck.id}
+                className="pointer-events-auto animate-card-pop rounded-2xl border border-[#1B6B46]/22 bg-[#FAF8F4]/95 p-2 shadow-[0_10px_26px_rgba(24,38,31,0.16)] backdrop-blur-md"
+              >
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <Truck className="h-3.5 w-3.5 shrink-0 text-[#1B6B46]" />
+                    <span className="truncate text-[11px] font-extrabold text-[#18261F]">
+                      {truck.driverName} · {truck.name.split(' ')[0]}
+                    </span>
+                  </div>
+                  <span className="font-mono-num shrink-0 rounded-full bg-[#1B6B46]/12 px-2 py-0.5 text-[10px] font-extrabold text-[#1B6B46]">
+                    {truck.fillPercent}% · {truck.pooledLoads.length}{' '}
+                    {truck.pooledLoads.length === 1 ? 'farm' : 'farms'}
                   </span>
                 </div>
-                <span className="font-mono-num shrink-0 rounded-full bg-[#1B6B46]/12 px-2 py-0.5 text-[10px] font-extrabold text-[#1B6B46]">
-                  {truck.fillPercent}% full · {truck.pooledLoads.length}{' '}
-                  {truck.pooledLoads.length === 1 ? 'farm' : 'farms'}
-                </span>
-              </div>
 
-              <button
-                type="button"
-                onClick={() => onToggleDriverAccept(truck.id)}
-                className={`flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-[12px] font-extrabold transition-all active:scale-[0.98] ${
-                  truck.driverAccepted
-                    ? 'bg-[#1B6B46] text-[#FAF8F4] shadow-xs'
-                    : 'bg-[#D97706] text-white hover:bg-[#B45309] shadow-xs'
-                }`}
-              >
-                <CheckCircle2 className="h-4 w-4 shrink-0" />
-                {truck.driverAccepted ? (
-                  <span>
-                    Accepted · +₹{truck.driverExtraEarnings} Locked on Return
-                  </span>
-                ) : (
-                  <span>
-                    Accept +₹{truck.driverExtraEarnings} extra on return trip
-                  </span>
-                )}
-              </button>
-            </div>
-          ))
+                <button
+                  type="button"
+                  onClick={() => onToggleDriverAccept(truck.id)}
+                  className={`flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2.5 py-1.5 text-[11.5px] font-extrabold transition-all active:scale-[0.98] ${
+                    truck.driverAccepted
+                      ? 'bg-[#1B6B46] text-[#FAF8F4] shadow-xs'
+                      : 'bg-[#D97706] text-white hover:bg-[#B45309] shadow-xs'
+                  }`}
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  {truck.driverAccepted ? (
+                    <span>
+                      Accepted · +₹{truck.driverExtraEarnings} Locked
+                    </span>
+                  ) : (
+                    <span>
+                      Accept +₹{truck.driverExtraEarnings} extra on return trip
+                    </span>
+                  )}
+                </button>
+              </div>
+            ))}
+          </div>
         )}
       </div>
 
-      {/* Top-Right Compact Legend + Reset Demo Button */}
-      <div className="pointer-events-none absolute top-3.5 right-3.5 z-[1000] flex items-center gap-2">
-        <div className="pointer-events-auto hidden xl:flex items-center gap-2.5 rounded-xl border border-[#1B6B46]/15 bg-[#FAF8F4]/90 px-2.5 py-2 text-[10.5px] font-bold text-[#18261F] shadow-sm backdrop-blur-md">
-          <span className="flex items-center gap-1.5">
-            <span className="inline-block w-3.5 border-t-2 border-dashed border-[#D97706]" />
-            Empty
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="inline-block h-1.5 w-3.5 rounded-full bg-[#1B6B46]" />
-            Pooled
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="inline-block h-2 w-2 rounded-full bg-red-600" />
-            Heat Risk
-          </span>
-        </div>
+      {/* Top-Right Desktop Controls: Desktop/Mobile Mode Switcher + Reset Demo */}
+      {!isMobileLayout && (
+        <div className="pointer-events-none absolute top-3.5 right-3.5 z-[1000] flex items-center gap-2">
+          {/* Desktop / Mobile View Mode Toggle */}
+          <div
+            className="pointer-events-auto inline-flex items-center gap-0.5 rounded-xl border border-[#1B6B46]/18 bg-[#FAF8F4]/94 p-1 shadow-md backdrop-blur-md"
+            role="group"
+            aria-label="Switch layout mode"
+          >
+            <button
+              type="button"
+              onClick={() => onViewModeChange('desktop')}
+              className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-extrabold transition-all ${
+                viewMode === 'desktop'
+                  ? 'bg-[#18261F] text-[#FAF8F4] shadow-xs'
+                  : 'text-[#52635A] hover:text-[#18261F]'
+              }`}
+              title="Desktop Split View"
+            >
+              <Monitor className="h-3.5 w-3.5" />
+              <span className="hidden xl:inline">Desktop</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onViewModeChange('mobile')}
+              className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-extrabold transition-all ${
+                viewMode === 'mobile'
+                  ? 'bg-[#18261F] text-[#FAF8F4] shadow-xs'
+                  : 'text-[#52635A] hover:text-[#18261F]'
+              }`}
+              title="Mobile Mode"
+            >
+              <Smartphone className="h-3.5 w-3.5" />
+              <span className="hidden xl:inline">Mobile</span>
+            </button>
+          </div>
 
-        <button
-          type="button"
-          onClick={onResetDemo}
-          className="pointer-events-auto inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#18261F]/15 bg-[#FAF8F4]/95 px-3 py-2 text-[12px] font-extrabold text-[#18261F] shadow-md backdrop-blur-md transition-all hover:border-[#1B6B46] hover:bg-[#1B6B46] hover:text-[#FAF8F4] active:scale-95"
-        >
-          <RotateCcw className="h-3.5 w-3.5" />
-          <span>Reset Demo</span>
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={onResetDemo}
+            className="pointer-events-auto inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#18261F]/15 bg-[#FAF8F4]/95 px-3 py-2 text-[12px] font-extrabold text-[#18261F] shadow-md backdrop-blur-md transition-all hover:border-[#1B6B46] hover:bg-[#1B6B46] hover:text-[#FAF8F4] active:scale-95"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>Reset Demo</span>
+          </button>
+        </div>
+      )}
 
       {/* Floating Bottom Frosted Glass Economics KPI Bar */}
-      <KPIBar kpis={kpis} />
+      <KPIBar kpis={kpis} compact={isMobileLayout} />
     </main>
   );
 }
