@@ -1,5 +1,7 @@
 import {
   ArrowRight,
+  Database,
+  Lock,
   Mic,
   Moon,
   Route,
@@ -14,12 +16,18 @@ interface RoleSelectScreenProps {
   isDark: boolean;
   onToggleDark: () => void;
   onSelectRole: (role: UserRole) => void;
+  isAdmin: boolean;
+  onOpenAdminLogin: () => void;
+  onOpenDatabase: () => void;
 }
 
 export function RoleSelectScreen({
   isDark,
   onToggleDark,
   onSelectRole,
+  isAdmin,
+  onOpenAdminLogin,
+  onOpenDatabase,
 }: RoleSelectScreenProps) {
   return (
     <div
@@ -37,8 +45,32 @@ export function RoleSelectScreen({
         }}
       />
 
-      {/* Top-Right Dark Mode Toggle */}
-      <div className="fixed top-4 right-4 z-20">
+      {/* Top-Right Controls: Admin Login (or Admin DB when logged in) + Dark Mode */}
+      <div className="fixed top-4 right-4 z-20 flex items-center gap-2">
+        {isAdmin ? (
+          <button
+            type="button"
+            onClick={onOpenDatabase}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#1B6B46] bg-[#1B6B46] px-3 py-2 text-xs font-extrabold text-white shadow-sm transition-all hover:bg-[#145335] active:scale-95"
+          >
+            <Database className="h-3.5 w-3.5 text-amber-300" />
+            <span>Admin Database</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onOpenAdminLogin}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-extrabold shadow-sm backdrop-blur-md transition-all active:scale-95 ${
+              isDark
+                ? 'border-emerald-400/20 bg-[#121E18]/90 text-[#ECFDF5] hover:border-amber-400'
+                : 'border-[#1B6B46]/20 bg-white/90 text-[#18261F] hover:border-[#1B6B46]'
+            }`}
+          >
+            <Lock className="h-3.5 w-3.5 text-[#D97706]" />
+            <span>Admin Login</span>
+          </button>
+        )}
+
         <button
           type="button"
           onClick={onToggleDark}

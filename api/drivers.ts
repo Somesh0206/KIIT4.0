@@ -1,4 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { verifyAdminRequest } from './_lib/auth.js';
 import {
   getCollections,
   getFallbackStore,
@@ -12,6 +13,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const { storage, driversCollection } = await getCollections();
 
     if (req.method === 'GET') {
+      if (!verifyAdminRequest(req)) {
+        return res.status(401).json({
+          ok: false,
+          error: 'Admin login required to view the drivers database.',
+        });
+      }
+
       if (storage === 'mongodb' && driversCollection) {
         const docs = await driversCollection
           .find({}, { projection: { _id: 0 } })
@@ -120,6 +128,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     if (req.method === 'DELETE') {
+      if (!verifyAdminRequest(req)) {
+        return res.status(401).json({
+          ok: false,
+          error: 'Admin login required to clear the drivers database.',
+        });
+      }
+
       if (storage === 'mongodb' && driversCollection) {
         await driversCollection.deleteMany({ isCustomDriver: true });
       } else {

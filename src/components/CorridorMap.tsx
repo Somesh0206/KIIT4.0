@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Compass,
   Database,
+  Lock,
   Map as MapIcon,
   Monitor,
   Moon,
@@ -51,6 +52,8 @@ interface CorridorMapProps {
   onSelectTruck: (truckId: string) => void;
   onToggleDriverAccept: (truckId: string) => void;
   onResetDemo: () => void;
+  isAdmin: boolean;
+  onOpenAdminLogin: () => void;
   onOpenDatabase: () => void;
   dbCounts: { sellers: number; drivers: number };
   isMobileLayout?: boolean;
@@ -131,6 +134,8 @@ export function CorridorMap({
   onSelectTruck,
   onToggleDriverAccept,
   onResetDemo,
+  isAdmin,
+  onOpenAdminLogin,
   onOpenDatabase,
   dbCounts,
   isMobileLayout = false,
@@ -706,19 +711,31 @@ export function CorridorMap({
             </button>
           </div>
 
-          {/* Live MongoDB Datasets Viewer Button */}
-          <button
-            type="button"
-            onClick={onOpenDatabase}
-            title="Inspect MongoDB sellers & drivers datasets"
-            className={`pointer-events-auto inline-flex h-[34px] cursor-pointer items-center gap-1 rounded-xl border px-2.5 text-[11px] font-extrabold shadow-md backdrop-blur-md transition-all hover:border-[#1B6B46] active:scale-95 ${pillSurface}`}
-          >
-            <Database className="h-3.5 w-3.5 text-[#D97706]" />
-            <span>DB</span>
-            <span className="font-mono-num rounded-md bg-[#1B6B46]/15 px-1 py-0.5 text-[9.5px] text-[#1B6B46] dark:text-emerald-300">
-              {dbCounts.sellers + dbCounts.drivers}
-            </span>
-          </button>
+          {/* Admin-Only Database Viewer (Hidden completely from non-admins!) */}
+          {isAdmin ? (
+            <button
+              type="button"
+              onClick={onOpenDatabase}
+              title="Admin Only: View MongoDB sellers & drivers datasets"
+              className="pointer-events-auto inline-flex h-[34px] cursor-pointer items-center gap-1 rounded-xl border border-[#1B6B46] bg-[#1B6B46] px-2.5 text-[11px] font-extrabold text-white shadow-md transition-all hover:bg-[#145335] active:scale-95"
+            >
+              <Database className="h-3.5 w-3.5 text-amber-300" />
+              <span>DB</span>
+              <span className="font-mono-num rounded-md bg-white/20 px-1 py-0.5 text-[9.5px] text-white">
+                {dbCounts.sellers + dbCounts.drivers}
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenAdminLogin}
+              title="Admin Login"
+              aria-label="Admin Login"
+              className={`pointer-events-auto inline-flex h-[34px] cursor-pointer items-center gap-1 rounded-xl border px-2 text-[11px] font-extrabold shadow-md backdrop-blur-md transition-all hover:border-[#D97706] active:scale-95 ${pillSurface}`}
+            >
+              <Lock className="h-3.5 w-3.5 text-[#D97706]" />
+            </button>
+          )}
 
           {/* Dark / Light Mode Toggle */}
           <button

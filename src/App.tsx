@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Database,
+  Lock,
   Map as MapIcon,
   MessageSquare,
   Monitor,
@@ -35,6 +36,7 @@ import { DriverConsole } from './components/DriverConsole';
 import { LoadingScreen } from './components/LoadingScreen';
 import { RoleSelectScreen, type UserRole } from './components/RoleSelectScreen';
 import { DatabaseModal } from './components/DatabaseModal';
+import { AdminLoginModal } from './components/AdminLoginModal';
 import {
   CorridorMap,
   type MapStyleId,
@@ -47,9 +49,12 @@ import {
   clearSellerDataset,
   fetchDriverDataset,
   fetchSellerDataset,
+  getStoredAdminToken,
   saveDriverRecord,
   saveSellerRecord,
+  setStoredAdminToken,
   updateDriverStatus,
+  verifyAdminSession,
   type DbStorageMode,
   type DriverDatasetRecord,
   type SellerDatasetRecord,
@@ -91,87 +96,99 @@ export function App() {
   const [toastNotice, setToastNotice] = useState<string | null>(null);
   const simulatedPresetIndexRef = useRef(0);
 
-  // 2 Distinct Database Datasets: sellers & drivers
+  // Admin Authentication + Restricted 2-Dataset Database State
+  const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [showAdminLogin, setShowAdminLogin] = useState<boolean>(false);
+  const [showDbModal, setShowDbModal] = useState<boolean>(false);
+  const [isLoadingDb, setIsLoadingDb] = useState<boolean>(false);
   const [sellerDataset, setSellerDataset] = useState<SellerDatasetRecord[]>([]);
   const [driverDataset, setDriverDataset] = useState<DriverDatasetRecord[]>([]);
   const [dbStorageMode, setDbStorageMode] =
     useState<DbStorageMode>('local-fallback');
-  const [showDbModal, setShowDbModal] = useState<boolean>(false);
 
+  const isAdmin = Boolean(adminToken);
   const kpis = useMemo(() => computeCorridorKPIs(trucks), [trucks]);
 
-  // Hydrate MongoDB / Local Datasets on initial load
-  useEffect(() => {
-    let active = true;
-    const hydrate = async () => {
-      const [sellersRes, driversRes] = await Promise.all([
-        fetchSellerDataset(),
-        fetchDriverDataset(),
-      ]);
-      if (!active) return;
+  const showNotice = useCallback((msg: string) => {
+    setToastNotice(msg);
+    window.setTimeout(() => {
+      setToastNotice((prev) => (prev === msg ? null : prev));
+    }, 3600);
+  }, []);
 
-      setSellerDataset(sellersRes.records);
-      setDriverDataset(
-        driversRes.records.length > 0
-          ? driversRes.records
-          : trucksRef.current.map((t) => ({
-              id: t.id,
-              driverName: t.driverName,
-              vehicleModel: t.vehicleModel,
-              plateNumber: t.plateNumber,
-              departureWindow: t.departureWindow,
-              corridorId:
-                t.id === 'truck-2'
-                  ? 'khordha-bbsr'
-                  : t.id === 'truck-3'
-                  ? 'bbsr-khordha'
-                  : 'pipili-bbsr',
-              maxCapacityKg: t.maxCapacityKg,
-              driverAccepted: t.driverAccepted,
-              driverExtraEarnings: t.driverExtraEarnings,
-              isCustomDriver: false,
-              createdAt: new Date().toISOString(),
-            }))
-      );
-      setDbStorageMode(
-        sellersRes.storage === 'mongodb' || driversRes.storage === 'mongodb'
-          ? 'mongodb'
-          : 'local-fallback'
-      );
+  // Load both protected datasets ONLY when authenticated as Admin
+  const loadAdminDatasets = useCallback(
+    async (token: string) => {
+      setIsLoadingDb(true);
+      try {
+        const [sellersRes, driversRes] = await Promise.all([
+          fetchSellerDataset(token),
+          fetchDriverDataset(token),
+        ]);
 
-      // Hydrate any custom registered drivers straight onto the live map!
-      const customSavedDrivers = driversRes.records.filter(
-        (d) => d.isCustomDriver
-      );
-      if (customSavedDrivers.length > 0) {
-        const existingIds = new Set(trucksRef.current.map((t) => t.id));
-        const restored = customSavedDrivers
-          .filter((d) => !existingIds.has(d.id))
-          .map((d) => ({
-            ...createCustomDriverTruck({
-              driverName: d.driverName,
-              vehicleModel: d.vehicleModel,
-              plateNumber: d.plateNumber,
-              departureWindow: d.departureWindow,
-              corridorId: d.corridorId,
-              maxCapacityKg: d.maxCapacityKg,
-            }),
-            id: d.id,
-            driverAccepted: d.driverAccepted,
-          }));
-        if (restored.length > 0) {
-          const next = [...restored, ...trucksRef.current];
-          trucksRef.current = next;
-          setTrucks(next);
+        if (!sellersRes.authorized || !driversRes.authorized) {
+          setAdminToken(null);
+          setStoredAdminToken(null);
+          setSellerDataset([]);
+          setDriverDataset([]);
+          setShowDbModal(false);
+          showNotice('Admin session expired. Please log in again.');
+          return;
         }
-      }
-    };
 
-    void hydrate();
+        setSellerDataset(sellersRes.records);
+        setDriverDataset(
+          driversRes.records.length > 0
+            ? driversRes.records
+            : trucksRef.current.map((t) => ({
+                id: t.id,
+                driverName: t.driverName,
+                vehicleModel: t.vehicleModel,
+                plateNumber: t.plateNumber,
+                departureWindow: t.departureWindow,
+                corridorId:
+                  t.id === 'truck-2'
+                    ? 'khordha-bbsr'
+                    : t.id === 'truck-3'
+                    ? 'bbsr-khordha'
+                    : 'pipili-bbsr',
+                maxCapacityKg: t.maxCapacityKg,
+                driverAccepted: t.driverAccepted,
+                driverExtraEarnings: t.driverExtraEarnings,
+                isCustomDriver: false,
+                createdAt: new Date().toISOString(),
+              }))
+        );
+        setDbStorageMode(
+          sellersRes.storage === 'mongodb' || driversRes.storage === 'mongodb'
+            ? 'mongodb'
+            : 'local-fallback'
+        );
+      } finally {
+        setIsLoadingDb(false);
+      }
+    },
+    [showNotice]
+  );
+
+  // Restore valid admin session across reload (strictly verified with server)
+  useEffect(() => {
+    const saved = getStoredAdminToken();
+    if (!saved) return;
+    let active = true;
+    void verifyAdminSession(saved).then((valid) => {
+      if (!active) return;
+      if (valid) {
+        setAdminToken(saved);
+        void loadAdminDatasets(saved);
+      } else {
+        setStoredAdminToken(null);
+      }
+    });
     return () => {
       active = false;
     };
-  }, []);
+  }, [loadAdminDatasets]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -200,12 +217,33 @@ export function App() {
     setIsDark((prev) => !prev);
   }, []);
 
-  const showNotice = useCallback((msg: string) => {
-    setToastNotice(msg);
-    window.setTimeout(() => {
-      setToastNotice((prev) => (prev === msg ? null : prev));
-    }, 3600);
-  }, []);
+  const handleAdminLoginSuccess = useCallback(
+    (token: string) => {
+      setAdminToken(token);
+      setShowDbModal(true);
+      void loadAdminDatasets(token);
+      showNotice('Admin authenticated — Database unlocked.');
+    },
+    [loadAdminDatasets, showNotice]
+  );
+
+  const handleAdminLogout = useCallback(() => {
+    setAdminToken(null);
+    setStoredAdminToken(null);
+    setSellerDataset([]);
+    setDriverDataset([]);
+    setShowDbModal(false);
+    showNotice('Admin logged out — Database hidden and locked.');
+  }, [showNotice]);
+
+  const handleOpenDatabase = useCallback(() => {
+    if (!adminToken) {
+      setShowAdminLogin(true);
+      return;
+    }
+    setShowDbModal(true);
+    void loadAdminDatasets(adminToken);
+  }, [adminToken, loadAdminDatasets]);
 
   const persistSellerLoad = useCallback(
     (
@@ -237,26 +275,25 @@ export function App() {
         createdAt: new Date().toISOString(),
       };
 
-      setSellerDataset((prev) => [record, ...prev]);
-      void saveSellerRecord(record).then((mode) => {
-        if (mode === 'mongodb') setDbStorageMode('mongodb');
-      });
+      if (adminToken) {
+        setSellerDataset((prev) => [record, ...prev]);
+        setDriverDataset((prev) =>
+          prev.map((d) =>
+            d.id === matchedTruck.id
+              ? { ...d, driverExtraEarnings: matchedTruck.driverExtraEarnings }
+              : d
+          )
+        );
+      }
 
-      // Also keep driver's earnings updated in driverDataset
-      setDriverDataset((prev) =>
-        prev.map((d) =>
-          d.id === matchedTruck.id
-            ? { ...d, driverExtraEarnings: matchedTruck.driverExtraEarnings }
-            : d
-        )
-      );
+      void saveSellerRecord(record);
       void updateDriverStatus(
         matchedTruck.id,
         matchedTruck.driverAccepted,
         matchedTruck.driverExtraEarnings
       );
     },
-    [sellerProfile]
+    [adminToken, sellerProfile]
   );
 
   const dispatchLoad = useCallback(
@@ -342,7 +379,6 @@ export function App() {
     [dispatchLoad, language, sellerProfile]
   );
 
-  // AI-Powered Chat Query & Voice Booking Handler
   const handleSubmitText = useCallback(
     async (text: string, meta?: VoiceSubmissionMeta) => {
       setIsAiThinking(true);
@@ -377,7 +413,6 @@ export function App() {
           return;
         }
 
-        // Pure AI Q&A / Quote / Spoilage / Truck Availability Answer (no false booking!)
         setChatTurns((prev) => [
           ...prev,
           {
@@ -434,16 +469,16 @@ export function App() {
         createdAt: new Date().toISOString(),
       };
 
-      setDriverDataset((prev) => [driverRec, ...prev]);
-      void saveDriverRecord(driverRec).then((mode) => {
-        if (mode === 'mongodb') setDbStorageMode('mongodb');
-      });
+      if (adminToken) {
+        setDriverDataset((prev) => [driverRec, ...prev]);
+      }
+      void saveDriverRecord(driverRec);
 
       showNotice(
-        `Saved ${newTruck.driverName} (${newTruck.plateNumber}) to drivers dataset & live corridor!`
+        `Registered ${newTruck.driverName} (${newTruck.plateNumber}) on live corridor!`
       );
     },
-    [showNotice]
+    [adminToken, showNotice]
   );
 
   const handleSimulateIncomingFarmerLoad = useCallback(() => {
@@ -469,31 +504,36 @@ export function App() {
     [handleSubmitPreset]
   );
 
-  const handleToggleDriverAccept = useCallback((truckId: string) => {
-    setTrucks((prev) =>
-      prev.map((truck) => {
-        if (truck.id !== truckId) return truck;
-        const nextAccepted = !truck.driverAccepted;
-        setDriverDataset((dPrev) =>
-          dPrev.map((d) =>
-            d.id === truckId
-              ? {
-                  ...d,
-                  driverAccepted: nextAccepted,
-                  driverExtraEarnings: truck.driverExtraEarnings,
-                }
-              : d
-          )
-        );
-        void updateDriverStatus(
-          truckId,
-          nextAccepted,
-          truck.driverExtraEarnings
-        );
-        return { ...truck, driverAccepted: nextAccepted };
-      })
-    );
-  }, []);
+  const handleToggleDriverAccept = useCallback(
+    (truckId: string) => {
+      setTrucks((prev) =>
+        prev.map((truck) => {
+          if (truck.id !== truckId) return truck;
+          const nextAccepted = !truck.driverAccepted;
+          if (adminToken) {
+            setDriverDataset((dPrev) =>
+              dPrev.map((d) =>
+                d.id === truckId
+                  ? {
+                      ...d,
+                      driverAccepted: nextAccepted,
+                      driverExtraEarnings: truck.driverExtraEarnings,
+                    }
+                  : d
+              )
+            );
+          }
+          void updateDriverStatus(
+            truckId,
+            nextAccepted,
+            truck.driverExtraEarnings
+          );
+          return { ...truck, driverAccepted: nextAccepted };
+        })
+      );
+    },
+    [adminToken]
+  );
 
   const handleResetDemo = useCallback(() => {
     stopSpeaking();
@@ -512,30 +552,33 @@ export function App() {
     setSellerProfile(null);
     setSelectedTruckId(null);
     setToastNotice(null);
-    setSellerDataset([]);
-    setDriverDataset(
-      fresh.map((t) => ({
-        id: t.id,
-        driverName: t.driverName,
-        vehicleModel: t.vehicleModel,
-        plateNumber: t.plateNumber,
-        departureWindow: t.departureWindow,
-        corridorId:
-          t.id === 'truck-2'
-            ? 'khordha-bbsr'
-            : t.id === 'truck-3'
-            ? 'bbsr-khordha'
-            : 'pipili-bbsr',
-        maxCapacityKg: t.maxCapacityKg,
-        driverAccepted: false,
-        driverExtraEarnings: 0,
-        isCustomDriver: false,
-        createdAt: new Date().toISOString(),
-      }))
-    );
-    void clearSellerDataset();
-    void clearCustomDriverDataset();
-  }, []);
+
+    if (adminToken) {
+      setSellerDataset([]);
+      setDriverDataset(
+        fresh.map((t) => ({
+          id: t.id,
+          driverName: t.driverName,
+          vehicleModel: t.vehicleModel,
+          plateNumber: t.plateNumber,
+          departureWindow: t.departureWindow,
+          corridorId:
+            t.id === 'truck-2'
+              ? 'khordha-bbsr'
+              : t.id === 'truck-3'
+              ? 'bbsr-khordha'
+              : 'pipili-bbsr',
+          maxCapacityKg: t.maxCapacityKg,
+          driverAccepted: false,
+          driverExtraEarnings: 0,
+          isCustomDriver: false,
+          createdAt: new Date().toISOString(),
+        }))
+      );
+      void clearSellerDataset(adminToken);
+      void clearCustomDriverDataset(adminToken);
+    }
+  }, [adminToken]);
 
   const handleViewMapForTruck = useCallback((truckId: string) => {
     setSelectedTruckId(truckId);
@@ -552,11 +595,35 @@ export function App() {
 
   if (role === null) {
     return (
-      <RoleSelectScreen
-        isDark={isDark}
-        onToggleDark={handleToggleDark}
-        onSelectRole={handleSelectInitialRole}
-      />
+      <>
+        <RoleSelectScreen
+          isDark={isDark}
+          onToggleDark={handleToggleDark}
+          onSelectRole={handleSelectInitialRole}
+          isAdmin={isAdmin}
+          onOpenAdminLogin={() => setShowAdminLogin(true)}
+          onOpenDatabase={handleOpenDatabase}
+        />
+        <AdminLoginModal
+          isOpen={showAdminLogin}
+          onClose={() => setShowAdminLogin(false)}
+          isDark={isDark}
+          onLoginSuccess={handleAdminLoginSuccess}
+        />
+        {isAdmin && (
+          <DatabaseModal
+            isOpen={showDbModal}
+            onClose={() => setShowDbModal(false)}
+            onLogoutAdmin={handleAdminLogout}
+            onRefresh={() => adminToken && void loadAdminDatasets(adminToken)}
+            isLoading={isLoadingDb}
+            isDark={isDark}
+            storageMode={dbStorageMode}
+            sellers={sellerDataset}
+            drivers={driverDataset}
+          />
+        )}
+      </>
     );
   }
 
@@ -677,14 +744,27 @@ export function App() {
             </div>
 
             <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => setShowDbModal(true)}
-                title="View Sellers & Drivers Datasets"
-                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg bg-white/14 text-amber-300 hover:bg-white/25"
-              >
-                <Database className="h-3.5 w-3.5" />
-              </button>
+              {/* Strictly Admin-Only DB button; others only see discreet Admin Lock */}
+              {isAdmin ? (
+                <button
+                  type="button"
+                  onClick={handleOpenDatabase}
+                  title="Admin Database"
+                  className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg bg-amber-400 text-[#18261F] hover:bg-amber-300"
+                >
+                  <Database className="h-3.5 w-3.5" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowAdminLogin(true)}
+                  title="Admin Login"
+                  aria-label="Admin Login"
+                  className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg bg-white/14 text-amber-300 hover:bg-white/25"
+                >
+                  <Lock className="h-3.5 w-3.5" />
+                </button>
+              )}
 
               <button
                 type="button"
@@ -741,7 +821,9 @@ export function App() {
                 onSelectTruck={setSelectedTruckId}
                 onToggleDriverAccept={handleToggleDriverAccept}
                 onResetDemo={handleResetDemo}
-                onOpenDatabase={() => setShowDbModal(true)}
+                isAdmin={isAdmin}
+                onOpenAdminLogin={() => setShowAdminLogin(true)}
+                onOpenDatabase={handleOpenDatabase}
                 dbCounts={dbCounts}
                 isMobileLayout={true}
               />
@@ -832,14 +914,26 @@ export function App() {
           </nav>
         </div>
 
-        <DatabaseModal
-          isOpen={showDbModal}
-          onClose={() => setShowDbModal(false)}
+        <AdminLoginModal
+          isOpen={showAdminLogin}
+          onClose={() => setShowAdminLogin(false)}
           isDark={isDark}
-          storageMode={dbStorageMode}
-          sellers={sellerDataset}
-          drivers={driverDataset}
+          onLoginSuccess={handleAdminLoginSuccess}
         />
+
+        {isAdmin && (
+          <DatabaseModal
+            isOpen={showDbModal}
+            onClose={() => setShowDbModal(false)}
+            onLogoutAdmin={handleAdminLogout}
+            onRefresh={() => adminToken && void loadAdminDatasets(adminToken)}
+            isLoading={isLoadingDb}
+            isDark={isDark}
+            storageMode={dbStorageMode}
+            sellers={sellerDataset}
+            drivers={driverDataset}
+          />
+        )}
       </div>
     );
   }
@@ -851,7 +945,7 @@ export function App() {
         isDark ? 'bg-[#0A110E] text-[#ECFDF5]' : 'bg-[#FAF8F4] text-[#18261F]'
       }`}
     >
-      {/* Left 32% Field Surface — Seller AI WhatsApp Simulator OR Driver Console */}
+      {/* Left 32% Field Surface */}
       <div
         className={`h-full w-[32%] min-w-[355px] max-w-[445px] shrink-0 border-r ${
           isDark ? 'border-emerald-400/12' : 'border-[#1B6B46]/12'
@@ -860,7 +954,7 @@ export function App() {
         {renderPrimaryPanel(false)}
       </div>
 
-      {/* Right 68% Dispatch Surface — Full-Bleed Interactive Corridor Map */}
+      {/* Right 68% Dispatch Surface */}
       <div className="relative h-full flex-1 min-w-[540px]">
         <CorridorMap
           trucks={trucks}
@@ -878,7 +972,9 @@ export function App() {
           onSelectTruck={setSelectedTruckId}
           onToggleDriverAccept={handleToggleDriverAccept}
           onResetDemo={handleResetDemo}
-          onOpenDatabase={() => setShowDbModal(true)}
+          isAdmin={isAdmin}
+          onOpenAdminLogin={() => setShowAdminLogin(true)}
+          onOpenDatabase={handleOpenDatabase}
           dbCounts={dbCounts}
         />
 
@@ -891,14 +987,26 @@ export function App() {
         )}
       </div>
 
-      <DatabaseModal
-        isOpen={showDbModal}
-        onClose={() => setShowDbModal(false)}
+      <AdminLoginModal
+        isOpen={showAdminLogin}
+        onClose={() => setShowAdminLogin(false)}
         isDark={isDark}
-        storageMode={dbStorageMode}
-        sellers={sellerDataset}
-        drivers={driverDataset}
+        onLoginSuccess={handleAdminLoginSuccess}
       />
+
+      {isAdmin && (
+        <DatabaseModal
+          isOpen={showDbModal}
+          onClose={() => setShowDbModal(false)}
+          onLogoutAdmin={handleAdminLogout}
+          onRefresh={() => adminToken && void loadAdminDatasets(adminToken)}
+          isLoading={isLoadingDb}
+          isDark={isDark}
+          storageMode={dbStorageMode}
+          sellers={sellerDataset}
+          drivers={driverDataset}
+        />
+      )}
     </div>
   );
 }

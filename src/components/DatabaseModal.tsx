@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Database, Sprout, Truck, X } from 'lucide-react';
+import { Database, LogOut, RefreshCw, Sprout, Truck, X } from 'lucide-react';
 import type {
   DbStorageMode,
   DriverDatasetRecord,
@@ -9,6 +9,9 @@ import type {
 interface DatabaseModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onLogoutAdmin: () => void;
+  onRefresh: () => void;
+  isLoading?: boolean;
   isDark: boolean;
   storageMode: DbStorageMode;
   sellers: SellerDatasetRecord[];
@@ -18,6 +21,9 @@ interface DatabaseModalProps {
 export function DatabaseModal({
   isOpen,
   onClose,
+  onLogoutAdmin,
+  onRefresh,
+  isLoading = false,
   isDark,
   storageMode,
   sellers,
@@ -65,13 +71,32 @@ export function DatabaseModal({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl bg-white/15 text-white hover:bg-white/25"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onRefresh}
+              title="Refresh Database"
+              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl bg-white/15 text-white hover:bg-white/25"
+            >
+              <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
+            </button>
+            <button
+              type="button"
+              onClick={onLogoutAdmin}
+              title="Logout Admin & Lock Database"
+              className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl bg-red-500/80 px-2.5 text-[11px] font-extrabold text-white hover:bg-red-600"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>Logout</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl bg-white/15 text-white hover:bg-white/25"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         {/* Collection Tabs: Dataset 1 (sellers) vs Dataset 2 (drivers) */}
